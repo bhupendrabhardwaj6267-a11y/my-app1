@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "my-app1",
+    "slug": "my-app1",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "my-app1",
+    "splash": {
+      "image": "./assets/images/nexo_final.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#000000"
+    },
+    "android": {
+      "package": "com.nexo.myapp1",
+      "softwareKeyboardLayoutMode": "pan",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#000000"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.nexo.myapp1",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Allow $(PRODUCT_NAME) to use speech recognition.",
+        "NSMicrophoneUsageDescription": "Allow $(PRODUCT_NAME) to use the microphone."
+      }
+    },
+    "plugins": [
+      "expo-video",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow my-app1 to access your camera for video calls.",
+          "microphonePermission": "Allow my-app1 to access your microphone for calls."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "useLegacyPackaging": true,
+            "enableMinify": false,
+            "enableShrinkResources": false,
+            "enableProguardInReleaseBuilds": false
+          },
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      "expo-audio",
+      "expo-asset",
+      "expo-speech-recognition",
+      "expo-status-bar"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "102e2b33-a812-4815-8d18-a69d13e6a797"
+      }
+    }
+  }
+}
