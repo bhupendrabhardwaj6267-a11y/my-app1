@@ -117,6 +117,33 @@ export default function MediaPostFlow({ navigation, route }) {
   const displayUsername = (currentUser?.username || currentUser?.handle || 'nexo.user').replace('@', '');
   const displayInitial = (displayName || 'N').charAt(0).toUpperCase();
 
+  const goBottom = (name) => {
+    try {
+      if (name === 'Upload') { navigation.navigate('Upload'); return; }
+      navigation.navigate(name);
+    } catch (e) { Alert.alert('Navigation', name + ' screen App.js me check karo'); }
+  };
+  // ✅ FIX - Bar ab fix jagah pe - Neeche chipka hua, beech me udega nahi
+  const BottomNav = ({ active }) => (
+    <View style={[styles.bottomTabs, { borderTopColor: DS.border, backgroundColor: DS.bg }]}>
+      <Pressable onPress={() => goBottom('Home')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Home' ? 'home' : 'home-outline'} size={26} color={active === 'Home' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Shorts')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Shorts' ? 'play-circle' : 'play-circle-outline'} size={26} color={active === 'Shorts' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Upload')} hitSlop={12} style={[styles.tabPlus, { backgroundColor: DS.purple }]}>
+        <Ionicons name="add" size={28} color="#fff" />
+      </Pressable>
+      <Pressable onPress={() => goBottom('ChatScreen')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'ChatScreen' ? 'chatbubble' : 'chatbubble-outline'} size={24} color={active === 'ChatScreen' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Profile')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Profile' ? 'person' : 'person-outline'} size={24} color={active === 'Profile' ? DS.purple : DS.sub} />
+      </Pressable>
+    </View>
+  );
+
   const pickMedia = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') { Alert.alert('Permission Required', 'Gallery ke liye permission chahiye'); return; }
@@ -249,11 +276,12 @@ export default function MediaPostFlow({ navigation, route }) {
   const Header = ({ title, onBack, onNext, nextLabel }) => (
     <View style={styles.header}>
       <Pressable onPress={onBack} hitSlop={12} style={styles.backBtn}><Ionicons name="arrow-back" size={24} color={DS.text} /></Pressable>
-      <Text style={[styles.headerTitle, { color: DS.text }]}>{title}</Text>
-      {onNext ? <Pressable onPress={onNext} style={[styles.nextBtn, { backgroundColor: DS.purple }]}><Text style={styles.nextText}>{nextLabel || 'Next'}</Text></Pressable> : <View style={styles.backBtn} />}
+      <Text style={[styles.headerTitle, { color: DS.text }]} numberOfLines={1}>{title}</Text>
+      {onNext ? <Pressable onPress={onNext} style={[styles.nextBtn, { backgroundColor: DS.purple }]}><Text style={styles.nextText}>{nextLabel || 'Next'}</Text></Pressable> : <View style={styles.headerSpacer} />}
     </View>
   );
 
+  // ✅ FIX - Pick wale FIRST page se Bottom Icon hata diya - Is screen me iski jarurat nahi
   if (step === 'upload') {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
@@ -270,7 +298,7 @@ export default function MediaPostFlow({ navigation, route }) {
             <Text style={[styles.bigSub, { color: DS.sub }]}>Media me 10 tak select • Dobara dabao toh hat jayega</Text>
           </Pressable>
         ) : (
-          <FlatList data={gallery} numColumns={3} keyExtractor={(i, idx) => idx.toString()} contentContainerStyle={{ gap: 6, padding: 16 }} columnWrapperStyle={{ gap: 6 }} renderItem={({ item }) => {
+          <FlatList data={gallery} numColumns={3} keyExtractor={(i, idx) => idx.toString()} style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 6, padding: 16, paddingBottom: 24 }} columnWrapperStyle={{ gap: 6 }} ListFooterComponent={<View style={{ height: 20 }} />} renderItem={({ item }) => {
             const isSel = selected.includes(item.uri);
             const order = selected.indexOf(item.uri) + 1;
             return (
@@ -281,7 +309,8 @@ export default function MediaPostFlow({ navigation, route }) {
             );
           }} />
         )}
-        <View style={{ padding: 16 }}><Text style={{ color: DS.sub, textAlign: 'center', fontSize: 12 }}>{selected.length}/10 selected</Text></View>
+        <View style={[styles.bottomCountBar, { backgroundColor: DS.bg }]}><Text style={{ color: DS.sub, textAlign: 'center', fontSize: 12 }}>{selected.length}/10 selected</Text></View>
+        {/* ✅ Yaha BottomNav NAHI hai - Pick wale page se hata diya */}
       </SafeAreaView>
     );
   }
@@ -292,27 +321,30 @@ export default function MediaPostFlow({ navigation, route }) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Adjust Photo" onBack={() => setStep('upload')} onNext={() => setStep('filter')} />
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        {/* ✅ FIX - ScrollView ko flex:1 diya, taaki Bottom Bar neeche chipke, beech me ude nahi */}
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, alignItems: 'center' }]}>
             <Image source={{ uri: curImg }} style={{ width: '100%', aspectRatio: aspect, borderRadius: 12, backgroundColor: DS.card2, opacity: 0.5 + brightness / 100 }} resizeMode="cover" />
             <Text style={{ color: DS.sub, fontSize: 12, marginTop: 8 }}>{currentIdx + 1} / {selected.length} • {crop} • Brightness {brightness}%</Text>
           </View>
           {selected.length > 1 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 12 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 12, paddingRight: 12 }}>
               {selected.map((u, i) => <Pressable key={u} onPress={() => setCurrentIdx(i)} style={{ borderWidth: currentIdx === i ? 2 : 0, borderColor: DS.purple, borderRadius: 10, overflow: 'hidden' }}><Image source={{ uri: u }} style={{ width: 60, height: 60 }} /></Pressable>)}
             </ScrollView>
           ) : null}
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, marginTop: 12 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}><Ionicons name="crop-outline" size={18} color={DS.purple} /><Text style={[styles.sectionTitle, { color: DS.text, marginBottom: 0 }]}>Crop Ratio</Text></View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
               {['1:1', '4:5', '16:9'].map(c => <Pressable key={c} onPress={() => setCrop(c)} style={[styles.chip, { backgroundColor: crop === c ? DS.purple : DS.card2, borderColor: crop === c ? DS.purple : DS.border }]}><Text style={{ color: crop === c ? '#fff' : DS.text, fontWeight: '700' }}>{c}</Text></Pressable>)}
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16, marginBottom: 10 }}><Ionicons name="sunny-outline" size={18} color={DS.purple} /><Text style={[styles.sectionTitle, { color: DS.text, marginBottom: 0 }]}>Brightness</Text></View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
               {[20, 50, 80].map(b => <Pressable key={b} onPress={() => setBrightness(b)} style={[styles.chip, { backgroundColor: brightness === b ? DS.purple : DS.card2, borderColor: brightness === b ? DS.purple : DS.border }]}><Text style={{ color: brightness === b ? '#fff' : DS.text, fontWeight: '700' }}>{b}%</Text></Pressable>)}
             </View>
           </View>
+          <View style={{ height: 20 }} />
         </ScrollView>
+        <BottomNav active="Upload" />
       </SafeAreaView>
     );
   }
@@ -321,7 +353,7 @@ export default function MediaPostFlow({ navigation, route }) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Choose Filter" onBack={() => setStep('adjust')} onNext={() => setStep('caption')} />
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, alignItems: 'center' }]}>
             <View style={{ position: 'relative', width: '100%' }}>
               <Image source={{ uri: selected[currentIdx] }} style={{ width: '100%', height: 340, borderRadius: 12, backgroundColor: DS.card2 }} resizeMode="cover" />
@@ -329,7 +361,7 @@ export default function MediaPostFlow({ navigation, route }) {
             </View>
             <Text style={{ color: DS.sub, fontSize: 12, marginTop: 8 }}>Filter: {filter.label}</Text>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, marginTop: 12 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, marginTop: 12, paddingRight: 12, paddingBottom: 4 }}>
             {FILTERS.map(f => (
               <Pressable key={f.id} onPress={() => setFilter(f)} style={{ alignItems: 'center', gap: 6 }}>
                 <View style={{ width: 72, height: 72, borderRadius: 36, overflow: 'hidden', borderWidth: filter.id === f.id ? 3 : 1, borderColor: filter.id === f.id ? DS.purple : DS.border }}>
@@ -340,7 +372,9 @@ export default function MediaPostFlow({ navigation, route }) {
               </Pressable>
             ))}
           </ScrollView>
+          <View style={{ height: 20 }} />
         </ScrollView>
+        <BottomNav active="Upload" />
       </SafeAreaView>
     );
   }
@@ -349,7 +383,7 @@ export default function MediaPostFlow({ navigation, route }) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Caption" onBack={() => setStep('filter')} onNext={() => setStep('preview')} nextLabel="Preview" />
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border }]}>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Image source={{ uri: selected[0] }} style={{ width: 56, height: 56, borderRadius: 10 }} />
@@ -363,15 +397,17 @@ export default function MediaPostFlow({ navigation, route }) {
 
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, marginTop: 12 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 }}><Ionicons name="eye-outline" size={18} color={DS.purple} /><Text style={[styles.sectionTitle, { color: DS.text, marginBottom: 0 }]}>Who Can See?</Text></View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
               {['Everyone', 'Followers', 'Only Me'].map(a => <Pressable key={a} onPress={() => setAudience(a)} style={[styles.chip, { backgroundColor: audience === a ? DS.purple : DS.card2, borderColor: audience === a ? DS.purple : DS.border }]}><Text style={{ color: audience === a ? '#fff' : DS.text, fontWeight: '700', fontSize: 12 }}>{a}</Text></Pressable>)}
             </View>
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 16 }}>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
               <Pressable onPress={() => setHideLike(!hideLike)} style={[styles.chip, { backgroundColor: hideLike ? DS.purple : DS.card2, borderColor: hideLike ? DS.purple : DS.border, flexDirection: 'row', alignItems: 'center', gap: 6 }]}>{hideLike ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}<Text style={{ color: hideLike ? '#fff' : DS.text, fontSize: 12, fontWeight: '700' }}>Hide Likes</Text></Pressable>
               <Pressable onPress={() => setCommentOff(!commentOff)} style={[styles.chip, { backgroundColor: commentOff ? DS.purple : DS.card2, borderColor: commentOff ? DS.purple : DS.border, flexDirection: 'row', alignItems: 'center', gap: 6 }]}>{commentOff ? <Ionicons name="checkmark" size={14} color="#fff" /> : null}<Text style={{ color: commentOff ? '#fff' : DS.text, fontSize: 12, fontWeight: '700' }}>Comments Off</Text></Pressable>
             </View>
           </View>
+          <View style={{ height: 20 }} />
         </ScrollView>
+        <BottomNav active="Upload" />
       </SafeAreaView>
     );
   }
@@ -380,7 +416,7 @@ export default function MediaPostFlow({ navigation, route }) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Preview" onBack={() => setStep('caption')} onNext={isPublishing ? null : handlePublish} nextLabel={isPublishing ? 'Publishing...' : 'Publish'} />
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 8 }}><Ionicons name="eye-outline" size={14} color={DS.sub} /><Text style={{ color: DS.sub, fontSize: 12 }}>Aise dikhega Profile me</Text></View>
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -395,7 +431,7 @@ export default function MediaPostFlow({ navigation, route }) {
               <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: filter.overlay, borderRadius: 16 }} />
               <View style={{ position: 'absolute', bottom: 10, left: 10, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 6 }}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{filter.label} • {crop} • {selected.length} photo</Text></View>
             </View>
-            <View style={{ flexDirection: 'row', gap: 18, marginTop: 12 }}>
+            <View style={{ flexDirection: 'row', gap: 18, marginTop: 12, flexWrap: 'wrap' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="heart-outline" size={18} color={DS.text} /><Text style={{ color: DS.text }}>{hideLike ? 'Likes Hidden' : '0'}</Text></View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="chatbubble-outline" size={18} color={DS.text} /><Text style={{ color: DS.text }}>{commentOff ? 'Off' : '0'}</Text></View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="share-outline" size={18} color={DS.text} /><Text style={{ color: DS.text }}>Share</Text></View>
@@ -404,7 +440,9 @@ export default function MediaPostFlow({ navigation, route }) {
           </View>
           <Pressable onPress={handlePublish} disabled={isPublishing} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8, opacity: isPublishing ? 0.6 : 1 }]}><Text style={styles.bigBtnText}>{isPublishing ? 'Publishing...' : 'Publish Now'}</Text><Ionicons name="rocket-outline" size={18} color="#fff" /></Pressable>
           <Pressable onPress={() => setStep('caption')} style={[styles.bigBtn, { backgroundColor: DS.card2, marginTop: 10, flexDirection: 'row', gap: 8 }]}><Ionicons name="create-outline" size={18} color={DS.text} /><Text style={[styles.bigBtnText, { color: DS.text }]}>Edit Caption</Text></Pressable>
+          <View style={{ height: 20 }} />
         </ScrollView>
+        <BottomNav active="Upload" />
       </SafeAreaView>
     );
   }
@@ -426,15 +464,18 @@ export default function MediaPostFlow({ navigation, route }) {
 
   if (step === 'success') {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg, alignItems: 'center', justifyContent: 'center', padding: 20 }]}>
-        <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, width: '100%', alignItems: 'center', paddingVertical: 28 }]}>
-          <View style={[styles.bigIconCircle, { backgroundColor: dark ? '#0F2A1A' : '#DFF5E5' }]}><Ionicons name="checkmark-circle" size={56} color={DS.green} /></View>
-          <Text style={[styles.bigTitle, { color: DS.text }]}>Post Published</Text>
-          <Text style={[styles.bigSub, { color: DS.sub }]}>Tera post ab sabko dikhega.{'\n'}Profile me check kar.</Text>
-          <Image source={{ uri: selected[0] }} style={{ width: 120, height: 120, borderRadius: 16, marginTop: 16 }} />
+      <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, width: '100%', alignItems: 'center', paddingVertical: 28 }]}>
+            <View style={[styles.bigIconCircle, { backgroundColor: dark ? '#0F2A1A' : '#DFF5E5' }]}><Ionicons name="checkmark-circle" size={56} color={DS.green} /></View>
+            <Text style={[styles.bigTitle, { color: DS.text }]}>Post Published</Text>
+            <Text style={[styles.bigSub, { color: DS.sub }]}>Tera post ab sabko dikhega.{'\n'}Profile me check kar.</Text>
+            <Image source={{ uri: selected[0] }} style={{ width: 120, height: 120, borderRadius: 16, marginTop: 16 }} />
+          </View>
+          <Pressable onPress={goToProfile} style={[styles.bigBtn, { backgroundColor: DS.purple, width: '100%', marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>View in Profile</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable>
+          <Pressable onPress={() => { setStep('upload'); setGallery([]); setSelected([]); setCaption(''); setHashtags(''); setPublishedPost(null); setProgress(0); }} style={[styles.bigBtn, { backgroundColor: DS.card2, width: '100%', marginTop: 10, flexDirection: 'row', gap: 8 }]}><Ionicons name="add-circle-outline" size={18} color={DS.text} /><Text style={[styles.bigBtnText, { color: DS.text }]}>Create Another Post</Text></Pressable>
         </View>
-        <Pressable onPress={goToProfile} style={[styles.bigBtn, { backgroundColor: DS.purple, width: '100%', marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>View in Profile</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable>
-        <Pressable onPress={() => { setStep('upload'); setGallery([]); setSelected([]); setCaption(''); setHashtags(''); setPublishedPost(null); setProgress(0); }} style={[styles.bigBtn, { backgroundColor: DS.card2, width: '100%', marginTop: 10, flexDirection: 'row', gap: 8 }]}><Ionicons name="add-circle-outline" size={18} color={DS.text} /><Text style={[styles.bigBtnText, { color: DS.text }]}>Create Another Post</Text></Pressable>
+        <BottomNav active="Profile" />
       </SafeAreaView>
     );
   }
@@ -444,10 +485,11 @@ export default function MediaPostFlow({ navigation, route }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
   backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 20, fontWeight: '800', flex: 1, textAlign: 'center' },
-  nextBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
+  headerSpacer: { width: 72 },
+  nextBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, minWidth: 72, alignItems: 'center' },
   nextText: { color: '#fff', fontWeight: '800', fontSize: 13 },
   infoCard: { marginHorizontal: 16, borderRadius: 16, padding: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center' },
   iconBox: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
@@ -475,4 +517,9 @@ const styles = StyleSheet.create({
   typeBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
   modalCard: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, paddingBottom: 30, maxHeight: '70%' },
+  bottomCountBar: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 20 },
+  // ✅ FIX - Bottom Bar ab fix jagah pe - Neeche chipka, upar udega nahi, Back button se 20px upar
+  bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
+  bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

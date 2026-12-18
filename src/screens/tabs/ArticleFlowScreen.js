@@ -1,7 +1,7 @@
 // File Name: ArticleFlow.js
 // Path: src/screens/tabs/ArticleFlow.js
 // Kaam: Article - Cover + Title + Kahani -> BACKEND -> Profile + Home DONO me dikhega!
-// FIX: Naam = Profile wala hi - 3 jagah se lega: AllKeys + Route + Backend
+// FIX: Bottom Icon - Media jaisa - Cover page se hataya, baaki me fix jagah pe chipkaya + Gap + Scroll fit
 
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Image, TextInput, Alert } from 'react-native';
@@ -20,7 +20,6 @@ const MAX_POST_MB = 10;
 const MAX_CONTENT = 3000;
 const PREVIEW_LIMIT = 180;
 
-// ✅ FIX - User andar nested bhi ho sakta hai - { user: { fullName... } } - usko kholo
 const unwrapUser = (u) => {
   if (!u || typeof u !== 'object') return null;
   if (u.user && typeof u.user === 'object') return unwrapUser(u.user);
@@ -29,7 +28,6 @@ const unwrapUser = (u) => {
   return u;
 };
 
-// ✅ FIX - Naam nikaalne ka ek hi rule - 'Nexo User' ko naam mat mano
 const pickRealName = (u) => {
   if (!u) return '';
   const n = u.fullName || u.name || u.displayName || '';
@@ -38,20 +36,15 @@ const pickRealName = (u) => {
 };
 
 const getCurrentUser = async (routeParams) => {
-  // 1. Pehle Route se - Profile se aaye ho to wahi naam sabse sahi hai
   if (routeParams) {
     const r = unwrapUser(routeParams) || routeParams;
     const rn = pickRealName(r);
     const ru = r.username || r.handle || routeParams.username || '';
     if (rn || ru) return { fullName: rn, name: rn, username: String(ru).replace('@', ''), handle: ru };
   }
-
   let fallbackUser = null;
-
-  // 2. Phone ki SAARI keys scan karo - koi key miss mat karo
   try {
     const allKeys = await AsyncStorage.getAllKeys();
-    // Pehle wahi user dhoondho jiska asli naam hai
     for (const k of allKeys) {
       try {
         const v = await AsyncStorage.getItem(k);
@@ -63,9 +56,7 @@ const getCurrentUser = async (routeParams) => {
         if (!fallbackUser && (u.username || u.handle)) fallbackUser = u;
       } catch {}
     }
-    // Agar asli naam kisi me nahi mila to fallback wala le lo
     if (fallbackUser) {
-      // 3. Fallback ka username lekar Backend se asli naam le aao - ye sabse pakka hai
       try {
         const uname = String(fallbackUser.username || fallbackUser.handle || '').replace('@', '');
         if (uname && uname !== 'nexo.user') {
@@ -79,8 +70,6 @@ const getCurrentUser = async (routeParams) => {
       return fallbackUser;
     }
   } catch {}
-
-  // 4. Purana tareeka - agar upar wala fail ho jaye to
   const keys = ['nexo_user', 'user', 'currentUser', 'loggedUser', 'nexoUser', 'current_user', 'authUser', 'profile'];
   for (const k of keys) {
     try {
@@ -94,7 +83,6 @@ const getCurrentUser = async (routeParams) => {
   return null;
 };
 
-// ✅ FIX - Backend images kabhi String bhejta hai, kabhi Array - dono ko handle karo
 const firstImage = (p) => {
   if (!p) return null;
   if (typeof p.images === 'string' && p.images) return p.images;
@@ -142,11 +130,37 @@ export default function ArticleFlow({ navigation, route }) {
     })();
   }, [route?.params]);
 
-  // ✅ FIX - Profile wala naam hi dikhega - 'Nexo User' kabhi nahi
   const rawName = pickRealName(currentUser);
   const displayName = rawName || currentUser?.username || route?.params?.name || 'Nexo User';
   const displayUsername = (currentUser?.username || currentUser?.handle || route?.params?.username || 'nexo.user').replace('@', '');
   const displayInitial = (displayName || 'N').charAt(0).toUpperCase();
+
+  // ✅ FIX - Bottom 5 Icon - Media jaisa - Navigate Fix
+  const goBottom = (name) => {
+    try {
+      if (name === 'Upload') { navigation.navigate('Upload'); return; }
+      navigation.navigate(name);
+    } catch (e) { Alert.alert('Navigation', name + ' screen App.js me check karo'); }
+  };
+  const BottomNav = ({ active }) => (
+    <View style={[styles.bottomTabs, { borderTopColor: DS.border, backgroundColor: DS.bg }]}>
+      <Pressable onPress={() => goBottom('Home')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Home' ? 'home' : 'home-outline'} size={26} color={active === 'Home' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Shorts')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Shorts' ? 'play-circle' : 'play-circle-outline'} size={26} color={active === 'Shorts' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Upload')} hitSlop={12} style={[styles.tabPlus, { backgroundColor: DS.purple }]}>
+        <Ionicons name="add" size={28} color="#fff" />
+      </Pressable>
+      <Pressable onPress={() => goBottom('ChatScreen')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'ChatScreen' ? 'chatbubble' : 'chatbubble-outline'} size={24} color={active === 'ChatScreen' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Profile')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Profile' ? 'person' : 'person-outline'} size={24} color={active === 'Profile' ? DS.purple : DS.sub} />
+      </Pressable>
+    </View>
+  );
 
   const getStepIndex = () => step;
   const bytesToMB = (bytes) => (bytes / (1024 * 1024)).toFixed(2);
@@ -305,31 +319,35 @@ export default function ArticleFlow({ navigation, route }) {
     </View>
   );
 
+  // ✅ FIX - Header me gap - Back / Title / Next takrayenge nahi
   const Header = ({ title, onBack, onNext, nextLabel }) => (
     <View style={styles.header}>
-      <Pressable onPress={onBack} style={styles.backBtn}><Ionicons name={step === 0 ? 'close' : 'arrow-back'} size={24} color={DS.text} /></Pressable>
-      <Text style={[styles.headerTitle, { color: DS.text }]}>{title}</Text>
-      {onNext ? <Pressable onPress={onNext} disabled={isPublishing} style={[styles.nextBtn, { backgroundColor: DS.purple, opacity: isPublishing ? 0.6 : 1 }]}><Text style={styles.nextText}>{nextLabel || 'Next'}</Text></Pressable> : <View style={styles.backBtn} />}
+      <Pressable onPress={onBack} hitSlop={12} style={styles.backBtn}><Ionicons name={step === 0 ? 'close' : 'arrow-back'} size={24} color={DS.text} /></Pressable>
+      <Text style={[styles.headerTitle, { color: DS.text }]} numberOfLines={1}>{title}</Text>
+      {onNext ? <Pressable onPress={onNext} disabled={isPublishing} style={[styles.nextBtn, { backgroundColor: DS.purple, opacity: isPublishing ? 0.6 : 1 }]}><Text style={styles.nextText}>{nextLabel || 'Next'}</Text></Pressable> : <View style={styles.headerSpacer} />}
     </View>
   );
 
   if (step === 3) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg, alignItems: 'center', justifyContent: 'center', padding: 20 }]}>
-        <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, width: '100%', alignItems: 'center', paddingVertical: 30 }]}>
-          <View style={[styles.bigIcon, { backgroundColor: isDark ? '#0F2A1A' : '#E6F7EA' }]}><Ionicons name="checkmark-circle" size={56} color={DS.green} /></View>
-          <Text style={[styles.bigTitle, { color: DS.text }]}>Article Published</Text>
-          <Text style={[styles.bigSub, { color: DS.sub }]}>Tera Article ab sabko dikhega.{'\n'}Profile + Home dono me check kar.</Text>
-          {cover ? <Image source={{ uri: cover }} style={{ width: 160, height: 100, borderRadius: 14, marginTop: 16 }} /> : null}
-          <Text style={{ color: DS.text, fontWeight: '800', marginTop: 12, textAlign: 'center' }} numberOfLines={2}>{title}</Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
-            <View style={[styles.miniPill, { backgroundColor: DS.purpleSoft, flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Ionicons name="pricetag" size={13} color={DS.purple2} /><Text style={{ color: DS.text, fontSize: 12, fontWeight: '700' }}>{category}</Text></View>
-            <View style={[styles.miniPill, { backgroundColor: DS.purpleSoft, flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Ionicons name="time-outline" size={13} color={DS.purple2} /><Text style={{ color: DS.text, fontSize: 12, fontWeight: '700' }}>{Math.max(1, Math.ceil(content.split(' ').filter(w => w).length / 150))} min read</Text></View>
-            <View style={[styles.miniPill, { backgroundColor: DS.purpleSoft, flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Ionicons name="cloud-upload-outline" size={13} color={DS.purple2} /><Text style={{ color: DS.text, fontSize: 12, fontWeight: '700' }}>{getPostMB()} MB</Text></View>
+      <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, width: '100%', alignItems: 'center', paddingVertical: 30 }]}>
+            <View style={[styles.bigIcon, { backgroundColor: isDark ? '#0F2A1A' : '#E6F7EA' }]}><Ionicons name="checkmark-circle" size={56} color={DS.green} /></View>
+            <Text style={[styles.bigTitle, { color: DS.text }]}>Article Published</Text>
+            <Text style={[styles.bigSub, { color: DS.sub }]}>Tera Article ab sabko dikhega.{'\n'}Profile + Home dono me check kar.</Text>
+            {cover ? <Image source={{ uri: cover }} style={{ width: 160, height: 100, borderRadius: 14, marginTop: 16 }} /> : null}
+            <Text style={{ color: DS.text, fontWeight: '800', marginTop: 12, textAlign: 'center' }} numberOfLines={2}>{title}</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <View style={[styles.miniPill, { backgroundColor: DS.purpleSoft, flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Ionicons name="pricetag" size={13} color={DS.purple2} /><Text style={{ color: DS.text, fontSize: 12, fontWeight: '700' }}>{category}</Text></View>
+              <View style={[styles.miniPill, { backgroundColor: DS.purpleSoft, flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Ionicons name="time-outline" size={13} color={DS.purple2} /><Text style={{ color: DS.text, fontSize: 12, fontWeight: '700' }}>{Math.max(1, Math.ceil(content.split(' ').filter(w => w).length / 150))} min read</Text></View>
+              <View style={[styles.miniPill, { backgroundColor: DS.purpleSoft, flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Ionicons name="cloud-upload-outline" size={13} color={DS.purple2} /><Text style={{ color: DS.text, fontSize: 12, fontWeight: '700' }}>{getPostMB()} MB</Text></View>
+            </View>
           </View>
+          <Pressable onPress={goToProfile} style={[styles.bigBtn, { backgroundColor: DS.purple, width: '100%', marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>View in Profile</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable>
+          <Pressable onPress={() => { setStep(0); setCover(null); setCoverMB(0); setTitle(''); setSubtitle(''); setContent(''); setExpanded(false); setProgress(0); setPublishedPost(null); }} style={[styles.bigBtn, { backgroundColor: DS.card2, width: '100%', marginTop: 10, flexDirection: 'row', gap: 8 }]}><Ionicons name="create-outline" size={18} color="#fff" /><Text style={styles.bigBtnText}>Write Another Article</Text></Pressable>
         </View>
-        <Pressable onPress={goToProfile} style={[styles.bigBtn, { backgroundColor: DS.purple, width: '100%', marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>View in Profile</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable>
-        <Pressable onPress={() => { setStep(0); setCover(null); setCoverMB(0); setTitle(''); setSubtitle(''); setContent(''); setExpanded(false); setProgress(0); setPublishedPost(null); }} style={[styles.bigBtn, { backgroundColor: DS.card2, width: '100%', marginTop: 10, flexDirection: 'row', gap: 8 }]}><Ionicons name="create-outline" size={18} color="#fff" /><Text style={styles.bigBtnText}>Write Another Article</Text></Pressable>
+        <BottomNav active="Profile" />
       </SafeAreaView>
     );
   }
@@ -340,7 +358,8 @@ export default function ArticleFlow({ navigation, route }) {
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Preview" onBack={() => setStep(1)} onNext={isPublishing ? null : handlePublish} nextLabel={isPublishing ? 'Publishing...' : 'Publish'} />
         <ProgressBar />
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        {/* ✅ FIX - ScrollView flex:1 - Bar neeche fix rahega, content uske neeche nahi dubega */}
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 10 }}>
             <Ionicons name="eye-outline" size={14} color={DS.sub} />
             <Text style={{ color: DS.sub, fontSize: 12 }}>Aise dikhega Profile + Home me • {getPostMB()} MB</Text>
@@ -363,7 +382,7 @@ export default function ArticleFlow({ navigation, route }) {
                 </Text>
               </Pressable>
             ) : null}
-            <View style={{ flexDirection: 'row', gap: 18, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: DS.border }}>
+            <View style={{ flexDirection: 'row', gap: 18, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: DS.border, flexWrap: 'wrap' }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="heart-outline" size={18} color={DS.text} /><Text style={{ color: DS.text }}>0</Text></View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="chatbubble-outline" size={18} color={DS.text} /><Text style={{ color: DS.text }}>0</Text></View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Ionicons name="share-outline" size={18} color={DS.text} /><Text style={{ color: DS.text }}>Share</Text></View>
@@ -372,7 +391,9 @@ export default function ArticleFlow({ navigation, route }) {
           </View>
           {progress > 0 ? <View style={{ marginTop: 16 }}><Text style={{ color: DS.text, textAlign: 'center', fontWeight: '700' }}>{isPublishing ? 'Uploading...' : 'Publishing...'} {progress}% • {getPostMB()} MB</Text><View style={{ height: 8, backgroundColor: DS.card2, borderRadius: 4, marginTop: 8, overflow: 'hidden' }}><View style={{ width: `${progress}%`, height: '100%', backgroundColor: DS.purple }} /></View></View> : null}
           <Pressable onPress={handlePublish} disabled={isPublishing} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8, opacity: isPublishing ? 0.6 : 1 }]}><Text style={styles.bigBtnText}>{isPublishing ? 'Publishing...' : 'Publish Article'}</Text><Ionicons name="rocket-outline" size={18} color="#fff" /></Pressable>
+          <View style={{ height: 20 }} />
         </ScrollView>
+        <BottomNav active="Upload" />
       </SafeAreaView>
     );
   }
@@ -382,10 +403,10 @@ export default function ArticleFlow({ navigation, route }) {
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Write Article" onBack={() => setStep(0)} onNext={handleNext} nextLabel="Preview" />
         <ProgressBar />
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}><Ionicons name="pricetag-outline" size={18} color={DS.purple} /><Text style={[styles.sectionTitle, { marginBottom: 0, color: DS.text }]}>Category</Text></View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 12 }}>
               {CATEGORIES.map(c => (
                 <Pressable key={c} onPress={() => setCategory(c)} style={[styles.chip, { backgroundColor: category === c ? DS.purple : DS.card2, borderColor: category === c ? DS.purple : DS.border }]}>
                   <Text style={{ color: category === c ? '#fff' : DS.text, fontWeight: '700', fontSize: 12 }}>{c}</Text>
@@ -414,16 +435,19 @@ export default function ArticleFlow({ navigation, route }) {
             {coverMB > 0 && <Text style={{ color: DS.sub, fontSize: 11, marginTop: 4, textAlign: 'right' }}>Cover: {coverMB} MB / {MAX_COVER_MB} MB • Post: {getPostMB()} MB / {MAX_POST_MB} MB</Text>}
           </View>
           <Pressable onPress={handleNext} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>Next - Preview</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable>
+          <View style={{ height: 20 }} />
         </ScrollView>
+        <BottomNav active="Upload" />
       </SafeAreaView>
     );
   }
 
+  // ✅ FIX - Cover wale FIRST page se Bottom Icon hata diya - Is screen me iski jarurat nahi, Media jaisa
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
       <Header title="New Article" onBack={() => navigation.goBack()} onNext={cover ? handleNext : null} nextLabel={cover ? 'Write' : null} />
       <ProgressBar />
-      <ScrollView contentContainerStyle={{ padding: 16 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
         <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, alignItems: 'center', paddingVertical: 20 }]}>
           <View style={[styles.bigIcon, { backgroundColor: DS.purpleSoft }]}><Ionicons name="document-text-outline" size={44} color={DS.purple} /></View>
           <Text style={[styles.bigTitle, { color: DS.text }]}>Article Ka Cover</Text>
@@ -452,17 +476,20 @@ export default function ArticleFlow({ navigation, route }) {
           </View>
         </View>
         {cover ? <Pressable onPress={handleNext} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>Next - Write Article</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable> : null}
+        <View style={{ height: 20 }} />
       </ScrollView>
+      {/* ✅ Yaha BottomNav NAHI hai - Cover wale page se hata diya */}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { fontSize: 20, fontWeight: '800', flex: 1, textAlign: 'center' },
-  nextBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headerSpacer: { width: 88 },
+  nextBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 88, justifyContent: 'center' },
   nextText: { color: '#fff', fontWeight: '800', fontSize: 13 },
   card: { borderRadius: 16, padding: 14, borderWidth: 1 },
   sectionTitle: { fontSize: 16, fontWeight: '800', marginBottom: 12 },
@@ -478,4 +505,8 @@ const styles = StyleSheet.create({
   miniPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
   numBadge: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' },
   numText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  // ✅ FIX - Bottom 5 Icon - Media jaisa - Neeche fix, Back button se 20px upar, udega nahi
+  bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
+  bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

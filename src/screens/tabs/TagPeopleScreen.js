@@ -3,9 +3,10 @@ import { View, Text, StyleSheet, Pressable, TextInput, FlatList, Dimensions, Ima
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { searchTagPeople, saveVideoTags } from '../../api';
+import { searchTagPeople, saveVideoTags, sendChat } from '../../api';
 import { useTheme } from '../../context/ThemeContext';
-import { addNotification, getCurrentUser } from '../../NotificationStore';
+import { addNotification } from '../../NotificationStore';
+import { getProfile } from '../../ProfileStore';
 
 const { width } = Dimensions.get('window');
 const MAX_TAG = 20;
@@ -40,22 +41,34 @@ const getAvatarColor = (name) => {
   for (let i = 0; i < s.length; i++) hash += s.charCodeAt(i);
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 };
-const getMyHandle = () => {
-  try {
-    const me = getCurrentUser ? getCurrentUser() : 'arjun.verma';
-    if (!me) return 'arjun.verma';
-    if (typeof me === 'string') return String(me).replace('@','').toLowerCase();
-    if (typeof me === 'object') return String(me.username || me.handle || me.userId || me.id || 'arjun.verma').replace('@','').toLowerCase();
-    return 'arjun.verma';
-  } catch(e) { return 'arjun.verma'; }
+const numOr = (v, fb = 0) => { const n = Number(v); return (!isNaN(n) && n >= 0) ? n : fb; };
+const cleanKey = (s) => String(s || '').replace('@','').toLowerCase().replace(/[^a-z0-9]/g, '_');
+
+// ✅ FIX - Apna profile pehle, route.params baad me. Pehle route.params se galat handle aa jata tha
+const getMyProfile = () => { try { return getProfile?.() || {}; } catch { return {}; } };
+const getMyHandle = (params) => {
+  const p = getMyProfile();
+  const fromProfile = String(p.username || p.handle || '').replace('@','').trim().toLowerCase();
+  if (fromProfile) return fromProfile;
+  const fromParams = String(params?.username || params?.handle || '').replace('@','').trim().toLowerCase();
+  if (fromParams) return fromParams;
+  return 'user';
 };
-const getMyName = () => {
-  try {
-    const clean = getMyHandle();
-    return clean.split(/[._\s]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ') || 'Arjun Verma';
-  } catch(e) { return 'Arjun Verma'; }
+const getMyName = (params) => {
+  const p = getMyProfile();
+  const fromProfile = String(p.name || p.fullName || p.displayName || '').trim();
+  if (fromProfile) return fromProfile;
+  const fromParams = String(params?.name || params?.fullName || params?.displayName || params?.ownerName || '').trim();
+  if (fromParams) return fromParams;
+  const clean = getMyHandle(params);
+  if (clean && clean !== 'user') return clean.split(/[._\s]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+  return 'User';
 };
-const getMyUsername = () => { try { return '@' + getMyHandle(); } catch(e) { return '@arjun.verma'; } };
+const getMyAvatar = () => {
+  const p = getMyProfile();
+  return p.photo || p.avatar || p.avatarUrl || p.image || '';
+};
+const getMyUsername = (params) => { return '@' + getMyHandle(params); };
 const getTime = () => { const now = new Date(); let h = now.getHours(); const m = now.getMinutes().toString().padStart(2, '0'); const ampm = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}:${m} ${ampm}`; };
 
 export default function TagPeopleScreen({ route, navigation }) {
@@ -72,7 +85,6 @@ export default function TagPeopleScreen({ route, navigation }) {
   };
 
   const { videoUri, alreadySelected, caption, cover, thumbnail, customCover, postType, videoUrl, isLong, returnTo, fromUploadDetails } = route.params || {};
-  // ✅ MAIN FIX 1 - Pehle ye galat check tha: 'UploadDetailsScreen' likha tha, jabki asli naam 'UploadDetails' hai!
   const isFromUploadDetails = fromUploadDetails === true || returnTo === 'UploadDetails' || returnTo === 'UploadDetailsScreen';
   const safeCover = (typeof customCover === 'string' && customCover.length > 0 ? customCover : null)
     || (typeof cover === 'string' && cover.length > 0 ? cover : null)
@@ -83,7 +95,7 @@ export default function TagPeopleScreen({ route, navigation }) {
   const [selected, setSelected] = useState(() => {
     try {
       const arr = Array.isArray(alreadySelected) ? alreadySelected : [];
-      return arr.map(p => typeof p === 'string' ? p : p?.id).filter(Boolean);
+      return arr.map(p => typeof p === 'string' ? String(p) : String(p?.id)).filter(Boolean);
     } catch { return []; }
   });
   const [confirming, setConfirming] = useState(false);
@@ -95,23 +107,84 @@ export default function TagPeopleScreen({ route, navigation }) {
   const [hasMore, setHasMore] = useState(true);
   const [apiError, setApiError] = useState('');
   const requestId = useRef(0);
+  // ✅ FIX - PostId ek baar hi banega. UploadDetails wala postId hi use hoga, naya nahi banega
+  const postIdRef = useRef(String(route.params?.postId || route.params?.id || route.params?.draftId || `pending_${Date.now()}`));
+
+  // ✅ FIX - Tag ke liye PURA sharedVideo banao - aadha nahi. Shorts / ChatDetail wala hi format
+  const buildSharedVideo = useCallback((kind) => {
+    const params = route.params || {};
+    const myName = getMyName(params);
+    const myUsername = getMyUsername(params);
+    const videoTitle = caption || params.title || 'Your Video';
+    const finalVideo = videoUri || videoUrl || params.video || params.videoUrl || '';
+    const sel = params.selectedSound || params.addedSound || params.sound || null;
+    const soundUrl = sel?.url || sel?.uri || params.addedSoundUrl || params.addedSoundUri || params.soundUrl || null;
+    const selFull = soundUrl ? {
+      ...sel, url: soundUrl, uri: soundUrl,
+      title: sel.title || sel.name || params.addedSoundTitle || 'Added Sound',
+      name: sel.name || sel.title || params.addedSoundTitle || 'Added Sound',
+      artist: sel.artist || params.addedSoundArtist || '',
+      needLoop: sel.needLoop ?? params.needLoop ?? true,
+      loopCount: sel.loopCount ?? params.loopCount ?? 1,
+    } : null;
+    return {
+      kind, postType: kind, type: kind,
+      id: postIdRef.current, postId: postIdRef.current,
+      title: videoTitle, caption: videoTitle,
+      video: finalVideo, videoUrl: finalVideo, videoUri: finalVideo,
+      cover: safeCover, image: safeCover, thumbnail: safeCover,
+      // ✅ FIX - Pehle ye '' tha, isliye Chat me dummy + 5.4M aata tha. Ab real count jayega
+      likes: numOr(params.likes ?? params.likeCount, 0),
+      likeCount: numOr(params.likes ?? params.likeCount, 0),
+      comments: numOr(params.comments ?? params.commentCount, 0),
+      commentCount: numOr(params.comments ?? params.commentCount, 0),
+      shares: numOr(params.shares ?? params.sends, 0),
+      sends: numOr(params.sends ?? params.shares, 0),
+      views: numOr(params.views ?? params.viewCount, 0),
+      viewCount: numOr(params.views ?? params.viewCount, 0),
+      duration: params.duration ?? params.durationSec ?? '',
+      durationSec: params.durationSec ?? params.duration ?? 0,
+      username: myUsername, handle: myUsername,
+      ownerName: myName, name: myName,
+      userId: getMyHandle(params),
+      avatar: getMyAvatar(), photo: getMyAvatar(),
+      isFollowing: false, isLiked: false, isSaved: false,
+      // ✅ FIX - Sound + Volume - Pehle kat jata tha, isliye Chat se khola Short Original bajata tha
+      selectedSound: selFull, addedSound: selFull,
+      addedSoundUrl: soundUrl, addedSoundUri: soundUrl,
+      addedSoundTitle: selFull?.title || params.addedSoundTitle || '',
+      addedSoundArtist: selFull?.artist || params.addedSoundArtist || '',
+      needLoop: selFull?.needLoop ?? params.needLoop ?? true,
+      loopCount: selFull?.loopCount ?? params.loopCount ?? 1,
+      originalVol: params.originalVol ?? params.originalVolume ?? 100,
+      addedVol: params.addedVol ?? params.addedVolume ?? 100,
+      isOriginalMuted: params.isOriginalMuted ?? params.originalMuted ?? false,
+      isAddedMuted: params.isAddedMuted ?? params.addedMuted ?? false,
+      filter: params.filter || 'normal',
+      effect: params.effect || 'none',
+      texts: params.texts || [],
+      hashtags: params.hashtags || [],
+      taggedPeople: [],
+    };
+  }, [route.params, caption, videoUri, videoUrl, safeCover]);
 
   const fetchPeople = useCallback(async (q = '', pageNum = 0, append = false) => {
     const myReq = ++requestId.current;
     if (!append) setLoadingPeople(true);
     setApiError('');
     try {
-      const myHandle = getMyHandle();
+      const myHandle = getMyHandle(route.params);
       const data = await searchTagPeople(q, pageNum, myHandle);
       if (myReq !== requestId.current) return;
       const formatted = (data || []).map(u => ({
-        id: String(u.id),
+        id: String(u.id || u.username || ''),
         name: u.fullName || u.name || u.username || 'User',
-        username: (u.username || '').replace('@',''),
+        username: (u.username || u.handle || u.id || '').replace('@',''),
         avatar: u.photo || u.avatar || null,
         photo: u.photo || u.avatar || null,
         verified: !!u.verified,
-        isFollowing: false,
+        // ✅ FIX - Pehle hamesha false tha, ab Backend wala bachayega
+        isFollowing: u.isFollowing ?? u.following ?? false,
       }));
       if (append) {
         setPeople(prev => {
@@ -127,7 +200,7 @@ export default function TagPeopleScreen({ route, navigation }) {
       if (myReq === requestId.current) setApiError('Backend se connect nahi ho raha! Backend chal raha hai kya? IP check karo!');
     }
     if (myReq === requestId.current) setLoadingPeople(false);
-  }, []);
+  }, [route.params]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -155,16 +228,17 @@ export default function TagPeopleScreen({ route, navigation }) {
   const filtered = people;
   const selectedPeople = useMemo(() => people.filter(p => selected.includes(p.id)), [people, selected]);
   const allSelectedPeople = useMemo(() => {
-    const fromAlready = (alreadySelected || []).filter(p => typeof p === 'object' && p?.id && !selectedPeople.find(s => s.id === String(p.id))).map(p => ({ id: String(p.id), name: p.name || p.fullName || p.username, username: (p.username || '').replace('@',''), avatar: p.photo || p.avatar || null }));
+    const fromAlready = (alreadySelected || []).filter(p => typeof p === 'object' && p?.id && selected.includes(String(p.id)) && !selectedPeople.find(s => s.id === String(p.id))).map(p => ({ id: String(p.id), name: p.name || p.fullName || p.username, username: (p.username || p.handle || p.id || '').replace('@',''), avatar: p.photo || p.avatar || null }));
     return [...selectedPeople, ...fromAlready];
-  }, [selectedPeople, alreadySelected]);
+  }, [selectedPeople, alreadySelected, selected]);
 
   const toggleSelect = (id) => {
     if (!id) return;
-    if (selected.includes(id)) setSelected(prev => prev.filter(x => x !== id));
+    const sid = String(id);
+    if (selected.includes(sid)) setSelected(prev => prev.filter(x => x !== sid));
     else {
       if (selected.length >= MAX_TAG) { Alert.alert('Limit Reached', `You can tag up to ${MAX_TAG} people.`); return; }
-      setSelected(prev => [...prev, id]);
+      setSelected(prev => [...prev, sid]);
     }
   };
 
@@ -174,31 +248,74 @@ export default function TagPeopleScreen({ route, navigation }) {
   };
 
   const sendVideoToChats = async () => {
-    const myName = getMyName();
-    const myUsername = getMyUsername();
+    const myName = getMyName(route.params);
+    const myUsername = getMyUsername(route.params);
+    const myHandleClean = getMyHandle(route.params);
     const videoTitle = caption || 'Your Video';
-    const finalVideo = videoUri || videoUrl || '';
     const rawKind = String(postType || '').toLowerCase();
     const kind = isLong === true || rawKind === 'long' ? 'long' : 'short';
     const type = kind === 'long' ? 'shared-long' : 'shared-short';
-    const postId = String(route.params?.postId || route.params?.id || `video_${Date.now()}`);
+    const postId = postIdRef.current;
+    const sharedVideo = { ...buildSharedVideo(kind), taggedPeople: allSelectedPeople };
+    const now = Date.now();
+
     for (const person of allSelectedPeople) {
       try {
-        const sharedVideo = { kind, postType: kind, id: postId, postId, title: videoTitle, caption: videoTitle, video: finalVideo, videoUrl: finalVideo, cover: safeCover, image: safeCover, thumbnail: safeCover, views: '', duration: '', username: myUsername, ownerName: myName, avatar: '' };
-        const chatKey = `@chat_${String(person.name).toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
-        const savedRaw = await AsyncStorage.getItem(chatKey);
-        let savedMsgs = [];
-        try { savedMsgs = savedRaw ? JSON.parse(savedRaw) : []; if (!Array.isArray(savedMsgs)) savedMsgs = []; } catch { savedMsgs = []; }
-        const already = savedMsgs.some(m => m?.sharedVideo && String(m.sharedVideo.id || m.sharedVideo.postId) === String(postId));
-        if (!already) {
-          savedMsgs.push({ id: `shared-${Date.now()}-${person.id}`, type, text: kind === 'long' ? '🎬 Long Video' : '🎬 Short Video', time: getTime(), me: true, status: 'seen', sharedVideo });
-          await AsyncStorage.setItem(chatKey, JSON.stringify(savedMsgs));
+        const personUsername = String(person.username || person.id || '').replace('@','').toLowerCase();
+        const personId = String(person.id || personUsername);
+        // ✅ FIX - ChatKey teeno pe save karo: ID + Username + Name. ChatDetail kahi se bhi khole, mil jayega
+        const chatKeys = [...new Set([
+          `@chat_${cleanKey(personId)}`,
+          personUsername ? `@chat_${cleanKey(personUsername)}` : null,
+          person.name ? `@chat_${cleanKey(person.name)}` : null,
+        ].filter(Boolean))];
+
+        const msg = {
+          id: `shared-${now}-${personId}`,
+          type, text: kind === 'long' ? 'Long Video' : 'Short Video',
+          time: getTime(), me: true, status: 'sent', seen: false,
+          createdAt: now, // ✅ FIX - Pehle createdAt hi nahi tha, isliye sort galat hota tha
+          sharedVideo,
+        };
+
+        for (const chatKey of chatKeys) {
+          try {
+            const savedRaw = await AsyncStorage.getItem(chatKey);
+            let savedMsgs = [];
+            try { savedMsgs = savedRaw ? JSON.parse(savedRaw) : []; if (!Array.isArray(savedMsgs)) savedMsgs = []; } catch { savedMsgs = []; }
+            const already = savedMsgs.some(m => m?.sharedVideo && String(m.sharedVideo.id || m.sharedVideo.postId) === String(postId));
+            if (!already) {
+              savedMsgs.push(msg);
+              await AsyncStorage.setItem(chatKey, JSON.stringify(savedMsgs));
+            }
+          } catch {}
         }
+
+        // ✅ FIX - Backend ko bhi bhejo, taaki dusre ke phone me bhi Tag wala message aaye. Pehle sirf apne phone me save hota tha
+        try {
+          if (typeof sendChat === 'function') {
+            await sendChat({
+              from: myHandleClean,
+              to: personUsername || personId,
+              text: `Tagged you in a video • ${videoTitle}`,
+              message: `Tagged you in a video • ${videoTitle}`,
+              type, sharedVideo, createdAt: now, isTag: true,
+            });
+          }
+        } catch (e) { console.log('Tag sendChat backend fail (local saved):', e?.message); }
+
         const chatsRaw = await AsyncStorage.getItem('@myapp_chats_v1');
         let chatsList = [];
         try { chatsList = chatsRaw ? JSON.parse(chatsRaw) : []; if (!Array.isArray(chatsList)) chatsList = []; } catch { chatsList = []; }
-        const idx = chatsList.findIndex(c => c?.name?.toLowerCase() === person.name.toLowerCase() || (c?.username && String(c.username).toLowerCase() === ('@' + String(person.username).replace('@','').toLowerCase())));
-        const newItem = { id: idx >= 0 ? chatsList[idx].id : String(person.id), userId: String(person.id), username: '@' + String(person.username).replace('@',''), handle: '@' + String(person.username).replace('@',''), name: person.name, msg: `🎥 Tagged you in a video • ${videoTitle}`, time: 'Now', unread: 0, verified: false, online: true };
+        const idx = chatsList.findIndex(c => String(c?.id) === String(personId) || (c?.username && String(c.username).toLowerCase() === ('@' + personUsername)));
+        const newItem = {
+          id: idx >= 0 ? chatsList[idx].id : personId,
+          userId: personId,
+          username: '@' + personUsername, handle: '@' + personUsername,
+          name: person.name, msg: `Tagged you in a video • ${videoTitle}`,
+          time: 'Now', unread: 0, verified: !!person.verified, online: true,
+          createdAt: now, lastSeen: now, // ✅ FIX - Chats list me bhi time bachao, warna sort galat hoga
+        };
         const updated = idx >= 0 ? [newItem, ...chatsList.filter((_, i) => i !== idx)] : [newItem, ...chatsList];
         await AsyncStorage.setItem('@myapp_chats_v1', JSON.stringify(updated));
       } catch (e) {}
@@ -206,14 +323,14 @@ export default function TagPeopleScreen({ route, navigation }) {
   };
 
   const sendMentionNotifications = async () => {
-    const myName = getMyName();
-    const myUsername = getMyUsername();
+    const myName = getMyName(route.params);
+    const myUsername = getMyUsername(route.params);
     const myId = String(myUsername).replace('@','');
     const videoTitle = caption || 'Your Video';
     const finalVideo = videoUri || videoUrl || '';
     const rawKind = String(postType || '').toLowerCase();
     const kind = isLong === true || rawKind === 'long' ? 'long' : 'short';
-    const postId = String(route.params?.postId || route.params?.id || `video_${Date.now()}`);
+    const postId = postIdRef.current;
     for (const person of allSelectedPeople) {
       try {
         await addNotification({
@@ -228,7 +345,7 @@ export default function TagPeopleScreen({ route, navigation }) {
           postId, postTitle: videoTitle, postType: kind === 'long' ? 'long' : 'video',
           postVideo: finalVideo, postLink: finalVideo,
           postCover: safeCover, postImage: safeCover,
-          postOwner: myUsername, postOwnerAvatar: '',
+          postOwner: myUsername, postOwnerAvatar: getMyAvatar(), // ✅ FIX - Pehle '' tha, ab asli avatar jayega
           from: 'TagPeople', messageText: videoTitle,
         });
       } catch(e) {}
@@ -239,22 +356,27 @@ export default function TagPeopleScreen({ route, navigation }) {
     if (confirming) return;
     setConfirming(true);
     try {
-      const postId = String(route.params?.postId || route.params?.id || `video_${Date.now()}`);
+      const postId = postIdRef.current;
       if (allSelectedPeople.length > 0) {
-        await saveVideoTags(postId, allSelectedPeople, getMyHandle(), caption || 'Your Video');
+        await saveVideoTags(postId, allSelectedPeople, getMyHandle(route.params), caption || 'Your Video');
       }
       if (allSelectedPeople.length > 0) await sendVideoToChats();
       if (allSelectedPeople.length > 0) await sendMentionNotifications();
     } catch (e) { console.log('Tag Save Error:', e); }
     setConfirming(false);
-    // ✅ MAIN FIX 2 - Wapas jaate time PURA data wapas bhejo, sirf taggedPeople nahi!
-    // Pehle: sirf { taggedPeople } bhejta tha, isliye video/caption udd jata tha ❌
-    // Ab: ...route.params ke saath sab kuch wapas jayega ✅
     if (isFromUploadDetails) {
-      navigation.navigate({ name: 'UploadDetailsScreen', params: { ...route.params, taggedPeople: allSelectedPeople, tagSentToChat: true }, merge: true });
+      navigation.navigate({ name: 'UploadDetailsScreen', params: { ...route.params, taggedPeople: allSelectedPeople, tagSentToChat: true, postId: postIdRef.current }, merge: true });
       return;
     }
-    navigation.navigate('Uploading', { videoUri: videoUri || videoUrl || '', caption: caption || '', cover: safeCover, thumbnail: safeCover, postType: postType || '', isLong: !!isLong, taggedPeople: allSelectedPeople, tagSentToChat: true });
+    navigation.navigate('Uploading', {
+      ...route.params,
+      videoUri: videoUri || videoUrl || '',
+      caption: caption || '',
+      cover: safeCover, thumbnail: safeCover,
+      postType: postType || '', isLong: !!isLong,
+      taggedPeople: allSelectedPeople, tagSentToChat: true,
+      postId: postIdRef.current,
+    });
   };
 
   const renderAvatar = (person, size = 44) => {
@@ -280,7 +402,7 @@ export default function TagPeopleScreen({ route, navigation }) {
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
           <View style={[styles.videoWrapBig, { backgroundColor: DS.card }]}>
             <SafePreview cover={safeCover} thumbnail={safeCover} style={styles.video} />
-            <View style={styles.videoBadge}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>🎥 {caption || 'Your Video'}</Text></View>
+            <View style={styles.videoBadge}><Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{caption || 'Your Video'}</Text></View>
           </View>
           <View style={[styles.confirmCard, { backgroundColor: DS.card2, borderColor: DS.border }]}>
             <Text style={[styles.cardTitle, { color: DS.text }]}>Tagged People • {allSelectedPeople.length}/20</Text>

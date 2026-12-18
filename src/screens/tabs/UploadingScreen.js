@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Pressable, Modal, ScrollView, Dimensions, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Modal, ScrollView, Dimensions, Image, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle } from 'react-native-svg';
@@ -10,16 +10,17 @@ import { getProfile } from '../../ProfileStore';
 
 const { width } = Dimensions.get('window');
 
+// ✅ FIX - Original sabse upar - 1 sec = 2 MB pakka - Baaki sab Next Update me
 const QUALITY_OPTIONS = [
-  { id: '240p', label: '240p', short: '240p', mbPerSec: 0.3, desc: 'Low Data', icon: 'phone-portrait' },
-  { id: '360p', label: '360p', short: '360p', mbPerSec: 0.8, desc: '360p SD', icon: 'wifi' },
-  { id: '480p', label: '480p', short: '480p', mbPerSec: 2, desc: '480p SD - 2MB/s', icon: 'disc' },
-  { id: '720p', label: '720p HD', short: '720p', mbPerSec: 5, desc: 'HD Ready', icon: 'videocam' },
-  { id: '1080p', label: '1080p Full HD', short: '1080p', mbPerSec: 10, desc: 'Full HD', icon: 'flame' },
-  { id: '4K', label: '4K Ultra HD', short: '4K', mbPerSec: 20, desc: 'Original - 20MB/s', icon: 'diamond' },
+  { id: 'Original', label: 'Original', short: 'Original', mbPerSec: 2, desc: 'Original Quality • 1 sec = 2 MB', icon: 'diamond' },
+  { id: '240p', label: '240p', short: '240p', mbPerSec: 0.3, desc: 'Low Data', icon: 'phone-portrait', comingSoon: true },
+  { id: '360p', label: '360p', short: '360p', mbPerSec: 0.8, desc: '360p SD', icon: 'wifi', comingSoon: true },
+  { id: '480p', label: '480p', short: '480p', mbPerSec: 2, desc: '480p SD - 2MB/s', icon: 'disc', comingSoon: true },
+  { id: '720p', label: '720p HD', short: '720p', mbPerSec: 5, desc: 'HD Ready', icon: 'videocam', comingSoon: true },
+  { id: '1080p', label: '1080p Full HD', short: '1080p', mbPerSec: 10, desc: 'Full HD', icon: 'flame', comingSoon: true },
+  { id: '4K', label: '4K Ultra HD', short: '4K', mbPerSec: 20, desc: 'Original - 20MB/s', icon: 'diamond', comingSoon: true },
 ];
 
-// FIX - NAAM - ProfileStore se asli naam lo, Arjun fallback hata diya
 const getMe = () => {
   try {
     const p = getProfile?.() || {};
@@ -32,7 +33,6 @@ const getMe = () => {
 const getMyHandle = () => getMe().username;
 const getMyName = () => getMe().name;
 
-// ✅ FIX - Location / Filter / Effect kabhi object aaye to sirf naam nikalega
 const toText = (v, fallback = '') => {
   if (v === null || v === undefined) return fallback;
   if (typeof v === 'string' || typeof v === 'number') return String(v);
@@ -44,6 +44,26 @@ const getLocationName = (loc) => {
   if (typeof loc === 'string') return loc;
   if (typeof loc === 'object') return String(loc.name || loc.sub || loc.title || '');
   return null;
+};
+
+const normalizeSound = (src, fallbackUrl) => {
+  if (!src) return null;
+  if (typeof src === 'string') return { id: src, title: src, name: src, artist: '', url: fallbackUrl || '', uri: fallbackUrl || '', cover: '', source: '', needLoop: true, loopCount: 1, durationSec: 30, duration: '', videoDuration: 0 };
+  const url = src.url || src.uri || fallbackUrl || '';
+  return {
+    id: src.id || url || src.title || src.name || '',
+    title: toText(src.title || src.name, ''),
+    name: toText(src.name || src.title, ''),
+    artist: toText(src.artist, ''),
+    url, uri: url,
+    cover: src.cover || '',
+    source: src.source || '',
+    needLoop: src.needLoop ?? true,
+    loopCount: src.loopCount ?? 1,
+    durationSec: src.durationSec || 30,
+    duration: src.duration || '',
+    videoDuration: src.videoDuration || 0,
+  };
 };
 
 export default function UploadingScreen({ route, navigation }) {
@@ -62,11 +82,12 @@ export default function UploadingScreen({ route, navigation }) {
 
   const {
     videoUri, caption, hashtags, location, locationName: paramLocationName, locationObj, selectedLocation, durationSec = 12,
-    selectedSound = null, addedSoundUrl: paramAddedSoundUrl = null,
+    selectedSound = null, addedSound = null, addedSoundUrl: paramAddedSoundUrl = null, addedSoundUri: paramAddedSoundUri = null,
+    addedSoundTitle: paramAddedSoundTitle = '', addedSoundArtist: paramAddedSoundArtist = '',
+    needLoop: paramNeedLoop, loopCount: paramLoopCount,
     originalVol = 100, addedVol = 100,
     isOriginalMuted = false, isAddedMuted = false,
     filter = 'normal', effect = 'none', texts = [],
-    // FIX - NAAM - UploadDetails se aaya naam pehle lo, wahi asli uploader hai
     name: paramName, fullName: paramFullName, displayName: paramDisplayName, ownerName: paramOwnerName,
     username: paramUsername, handle: paramHandle, userId: paramUserId, avatar: paramAvatar, photo: paramPhoto,
     username, avatar,
@@ -74,7 +95,6 @@ export default function UploadingScreen({ route, navigation }) {
     taggedPeople, audience, postTo, allowComments, allowDuet,
   } = route.params || {};
 
-  // ✅ MAIN FIX - Location yahin pe pakka STRING bana diya. Object kabhi aage nahi jayega, AsyncStorage me bhi string hi jayegi.
   const cleanLocation = getLocationName(location) || getLocationName(paramLocationName) || getLocationName(locationObj) || getLocationName(selectedLocation) || null;
   const cleanFilter = toText(filter, 'normal');
   const cleanEffect = toText(effect, 'none');
@@ -85,12 +105,13 @@ export default function UploadingScreen({ route, navigation }) {
   const [progress, setProgress] = useState(0);
   const [showMenu, setShowMenu] = useState(false);
   const [showQuality, setShowQuality] = useState(false);
-  const [selectedQuality, setSelectedQuality] = useState(QUALITY_OPTIONS[4]);
+  // ✅ FIX - Default ab Original hai, 1080p nahi - 1 sec = 2 MB
+  const [selectedQuality, setSelectedQuality] = useState(QUALITY_OPTIONS[0]);
   const [isUploading, setIsUploading] = useState(false);
   const intervalRef = useRef(null);
   const alreadySavedRef = useRef(false);
 
-  const shortQuality = selectedQuality?.short || selectedQuality?.id || '1080p';
+  const shortQuality = selectedQuality?.short || selectedQuality?.id || 'Original';
   const totalMB = (durationSec * selectedQuality.mbPerSec).toFixed(1);
   const uploadedMB = (totalMB * progress / 100).toFixed(1);
   const size = 140; const stroke = 6; const radius = (size - stroke) / 2; const circum = 2 * Math.PI * radius;
@@ -101,19 +122,33 @@ export default function UploadingScreen({ route, navigation }) {
     || 'https://picsum.photos/seed/nexo1/400/600';
   const videoName = cleanCaption && cleanCaption.trim() ? cleanCaption.trim() : 'My Nexo Video';
 
+  // ✅ FIX - Baaki Quality pe click karoge to Next Update wala Alert
+  const handleQualityPress = (q) => {
+    if (q.comingSoon) {
+      Alert.alert('Coming Soon 🚀', `${q.label} quality next update me start hoga.\n\nAbhi ke liye Original quality use karo - 1 sec = 2 MB.`, [{ text: 'OK' }]);
+      return;
+    }
+    setSelectedQuality(q); setProgress(0);
+  };
+
   const getCleanSound = () => {
-    if (!selectedSound) return null;
-    if (typeof selectedSound === 'string') return { id: selectedSound, title: selectedSound, name: selectedSound, artist: '', url: paramAddedSoundUrl || '', uri: paramAddedSoundUrl || '', cover: '' };
-    const url = selectedSound.url || selectedSound.uri || paramAddedSoundUrl || '';
-    return { id: selectedSound.id, title: toText(selectedSound.title || selectedSound.name, ''), name: toText(selectedSound.name || selectedSound.title, ''), artist: toText(selectedSound.artist, ''), url, uri: url, cover: selectedSound.cover };
+    const src = selectedSound || addedSound || null;
+    const fallbackUrl = paramAddedSoundUrl || paramAddedSoundUri || '';
+    if (!src && !fallbackUrl) return null;
+    if (!src) return normalizeSound({ title: paramAddedSoundTitle, artist: paramAddedSoundArtist, url: fallbackUrl, needLoop: paramNeedLoop, loopCount: paramLoopCount }, fallbackUrl);
+    const clean = normalizeSound(src, fallbackUrl);
+    if (paramAddedSoundTitle) { clean.title = paramAddedSoundTitle; clean.name = paramAddedSoundTitle; }
+    if (paramAddedSoundArtist) clean.artist = paramAddedSoundArtist;
+    if (paramNeedLoop !== undefined) clean.needLoop = paramNeedLoop;
+    if (paramLoopCount !== undefined) clean.loopCount = paramLoopCount;
+    return clean;
   };
 
   const saveAndGoNext = async () => {
     if (alreadySavedRef.current) return;
     alreadySavedRef.current = true;
     const cleanSound = getCleanSound();
-    const addedSoundUrl = cleanSound?.url || cleanSound?.uri || paramAddedSoundUrl || null;
-    // FIX - NAAM - Pehle UploadDetails se aaya naam lo, nahi mila to ProfileStore se lo, Arjun kabhi nahi
+    const addedSoundUrl = cleanSound?.url || cleanSound?.uri || paramAddedSoundUrl || paramAddedSoundUri || null;
     const me = getMe();
     const myHandle = String(paramUsername || paramHandle || username || me.username || 'user').replace('@','');
     const myName = String(paramName || paramFullName || paramDisplayName || paramOwnerName || me.name || myHandle || 'User').trim();
@@ -124,19 +159,28 @@ export default function UploadingScreen({ route, navigation }) {
     const postType = isShort ? 'short' : 'long';
     const newShort = {
       id: postId, video: videoUri, videoUri: videoUri, caption: videoName, title: videoName, hashtags: hashtags, location: cleanLocation, locationName: cleanLocation,
-      // FIX - NAAM - newShort me name bhi jod diya, pehle sirf username tha isliye Shorts me naam nahi aata tha
       name: myName, fullName: myName, displayName: myName, ownerName: myName,
       username: myHandle, handle: '@' + myHandle, userId: myUserId,
       avatar: myAvatar, photo: myAvatar,
       cover: safeCover, image: safeCover, thumbnail: safeCover,
-      selectedSound: cleanSound, addedSoundUrl,
+      selectedSound: cleanSound, addedSound: cleanSound,
+      addedSoundUrl, addedSoundUri: addedSoundUrl,
+      addedSoundTitle: cleanSound?.title || cleanSound?.name || '',
+      addedSoundArtist: cleanSound?.artist || '',
+      needLoop: cleanSound?.needLoop ?? true,
+      loopCount: cleanSound?.loopCount ?? 1,
       originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
       likes: 0, comments: 0, shares: 0, durationSec,
     };
-    // ✅ FIX - UploadSuccess ko ...route.params mat bhejo! Sirf saaf values bhejo, warna purana object wapas aa jayega
     const nextParams = {
       postId, cover: safeCover, thumbnail: safeCover, caption: videoName, videoUri, location: cleanLocation, locationName: cleanLocation,
-      selectedSound: cleanSound, addedSoundUrl, originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
+      selectedSound: cleanSound, addedSound: cleanSound,
+      addedSoundUrl, addedSoundUri: addedSoundUrl,
+      addedSoundTitle: cleanSound?.title || '',
+      addedSoundArtist: cleanSound?.artist || '',
+      needLoop: cleanSound?.needLoop ?? true,
+      loopCount: cleanSound?.loopCount ?? 1,
+      originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
       selectedQuality: { ...selectedQuality, short: shortQuality, label: selectedQuality.label }, totalMB, newVideo: { ...newShort },
       hashtags, taggedPeople, audience: cleanAudience, postTo: cleanPostTo, allowComments, allowDuet, durationSec,
       name: myName, fullName: myName, displayName: myName, ownerName: myName, username: myHandle, handle: '@' + myHandle, userId: myUserId, avatar: myAvatar, photo: myAvatar,
@@ -150,7 +194,12 @@ export default function UploadingScreen({ route, navigation }) {
         video: videoUri || '', videoUrl: videoUri || '', videoUri: videoUri || '',
         hashtags: hashtags || [], location: cleanLocation || null, locationName: cleanLocation || null, taggedPeople: taggedPeople || [],
         audience: cleanAudience, postTo: cleanPostTo, allowComments, allowDuet, durationSec,
-        selectedSound: cleanSound, addedSoundUrl,
+        selectedSound: cleanSound, addedSound: cleanSound,
+        addedSoundUrl, addedSoundUri: addedSoundUrl,
+        addedSoundTitle: cleanSound?.title || '',
+        addedSoundArtist: cleanSound?.artist || '',
+        needLoop: cleanSound?.needLoop ?? true,
+        loopCount: cleanSound?.loopCount ?? 1,
         originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
       });
       const finalPostId = res?.post?.id || postId;
@@ -159,7 +208,6 @@ export default function UploadingScreen({ route, navigation }) {
       }
       const old = await AsyncStorage.getItem('NEXO_UPLOADED_SHORTS');
       const list = old ? JSON.parse(old) : [];
-      // ✅ FIX - Purane list me se bhi object wali location ko string bana do, warna Feed me fir crash hoga
       const cleanedList = list.map(p => ({ ...p, location: getLocationName(p?.location || p?.locationName) || p?.locationName || null, locationName: getLocationName(p?.location || p?.locationName) || null, filter: toText(p?.filter, 'normal'), effect: toText(p?.effect, 'none') }));
       const exists = cleanedList.some(v => String(v.id) === String(finalPostId) || (v.video === videoUri && v.caption === videoName));
       if (!exists) {
@@ -214,7 +262,7 @@ export default function UploadingScreen({ route, navigation }) {
             <Text style={[styles.uploadingText, { color: DS.text }]}>Ready to upload?</Text>
             <Text style={[styles.subText, { color: DS.sub }]}>Select quality first</Text>
             {selectedSound ? (
-              <Text style={{ color: DS.purple, fontSize: 12, marginTop: 8, fontWeight: '700', textAlign: 'center', paddingHorizontal: 16 }} numberOfLines={1}>🎵 {toText(selectedSound.title || selectedSound.name, '')} • Original {isOriginalMuted ? 'Muted' : originalVol + '%'} • Added {isAddedMuted ? 'Muted' : addedVol + '%'}</Text>
+              <Text style={{ color: DS.purple, fontSize: 12, marginTop: 8, fontWeight: '700', textAlign: 'center', paddingHorizontal: 16 }} numberOfLines={1}>{toText(selectedSound.title || selectedSound.name, '')} • Original {isOriginalMuted ? 'Muted' : originalVol + '%'} • Added {isAddedMuted ? 'Muted' : addedVol + '%'}</Text>
             ) : (
               <Text style={{ color: DS.sub, fontSize: 12, marginTop: 8 }}>Original Sound</Text>
             )}
@@ -239,7 +287,7 @@ export default function UploadingScreen({ route, navigation }) {
         <View style={{ flex: 1 }}>
           <Text style={[styles.cardTitle, { color: DS.text }]} numberOfLines={2}>{videoName}</Text>
           <Text style={[styles.cardSub, { color: DS.sub }]} numberOfLines={1}>Video • {shortQuality} • 00:{durationSec < 10 ? '0' + durationSec : durationSec}</Text>
-          <Text style={[styles.cardSub, { color: DS.purple }]} numberOfLines={1}>📦 {totalMB} MB • {selectedQuality.label}</Text>
+          <Text style={[styles.cardSub, { color: DS.purple }]} numberOfLines={1}>{totalMB} MB • {selectedQuality.label}</Text>
           <View style={[styles.progressBarBg, { backgroundColor: DS.border }]}><View style={[styles.progressBarFill, { width: `${progress}%`, backgroundColor: DS.purple }]} /></View>
         </View>
         <View style={[styles.playBadge, { backgroundColor: DS.purple }]}>
@@ -262,26 +310,32 @@ export default function UploadingScreen({ route, navigation }) {
         </Pressable>
       </Modal>
 
+      {/* ✅ FIX - Quality Modal - Done button Back button ke andar nahi jayega */}
       <Modal visible={showQuality} transparent animationType="slide" onRequestClose={() => setShowQuality(false)}>
         <View style={styles.modalBg2}>
           <View style={[styles.qualityBox, { backgroundColor: DS.card }]}>
             <View style={styles.qHeader}><Text style={[styles.qTitle, { color: DS.text }]}>Select Quality</Text><Pressable onPress={() => setShowQuality(false)}><Ionicons name="close" size={24} color={DS.text} /></Pressable></View>
-            <Text style={[styles.qHint, { color: DS.sub }]}>Select quality first, then upload will start</Text>
-            <ScrollView>
+            <Text style={[styles.qHint, { color: DS.sub }]}>Original hi abhi chalega • Baaki Next Update me • 1 sec = 2 MB</Text>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
               {QUALITY_OPTIONS.map(q => {
                 const isSel = selectedQuality.id === q.id;
                 return (
-                  <Pressable key={q.id} style={[styles.qItem, { backgroundColor: DS.card2, borderColor: DS.border }, isSel && { borderColor: DS.purple, backgroundColor: DS.purpleSoft }]} onPress={() => { setSelectedQuality(q); setProgress(0); }}>
+                  <Pressable key={q.id} style={[styles.qItem, { backgroundColor: DS.card2, borderColor: DS.border }, isSel && { borderColor: DS.purple, backgroundColor: DS.purpleSoft }, q.comingSoon && { opacity: 0.65 }]} onPress={() => handleQualityPress(q)}>
                     <View style={[styles.qIconBox, isSel && { backgroundColor: DS.purple }]}>
                       <Ionicons name={q.icon} size={20} color={isSel ? '#fff' : DS.purple} />
                     </View>
-                    <View style={{ flex: 1 }}><Text style={[styles.qLabel, { color: DS.text }, isSel && { color: DS.purple }]} numberOfLines={1}>{q.label}</Text><Text style={[styles.qDesc, { color: DS.sub }]}>{q.desc} • {(durationSec * q.mbPerSec).toFixed(1)} MB total</Text></View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.qLabel, { color: DS.text }, isSel && { color: DS.purple }]} numberOfLines={1}>{q.label} {q.comingSoon ? '• SOON' : '• SELECTED'}</Text>
+                      <Text style={[styles.qDesc, { color: DS.sub }]}>{q.comingSoon ? 'Next update me start hoga' : q.desc} • {(durationSec * q.mbPerSec).toFixed(1)} MB total</Text>
+                    </View>
                     {isSel && <Ionicons name="checkmark-circle" size={22} color={DS.purple} />}
+                    {q.comingSoon && <Ionicons name="lock-closed-outline" size={18} color={DS.sub} />}
                   </Pressable>
                 );
               })}
             </ScrollView>
             <Pressable style={[styles.doneBtn, { backgroundColor: DS.purple }]} onPress={() => { setShowQuality(false); setIsUploading(true); }}><Text style={styles.doneText}>Apply & Start Upload</Text></Pressable>
+            <View style={styles.modalBottomSpacer} />
           </View>
         </View>
       </Modal>
@@ -306,7 +360,7 @@ const styles = StyleSheet.create({
   startText: { color: 'white', fontWeight: '700', fontSize: 14 },
   qSelectBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12, marginTop: 10, borderWidth: 1 },
   qSelectText: { fontWeight: '600', fontSize: 13 },
-  bottomCard: { flexDirection: 'row', gap: 12, margin: 16, padding: 12, borderRadius: 12, borderWidth: 1, alignItems: 'center' },
+  bottomCard: { flexDirection: 'row', gap: 12, margin: 16, marginBottom: 20, padding: 12, borderRadius: 12, borderWidth: 1, alignItems: 'center' },
   thumb: { width: 60, height: 80, borderRadius: 8, backgroundColor: '#1A1A26' },
   cardTitle: { fontWeight: '600', fontSize: 14 },
   cardSub: { fontSize: 12, marginTop: 2 },
@@ -318,8 +372,10 @@ const styles = StyleSheet.create({
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderBottomWidth: 0.5 },
   menuText: { fontSize: 14, fontWeight: '500' },
   menuSub: { fontSize: 11 },
-  modalBg2: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  qualityBox: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', padding: 16 },
+  // ✅ FIX - Quality Modal - Neeche 56px padding + 20px spacer = Done button Back button se 20px upar
+  modalBg2: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', paddingBottom: 56 },
+  qualityBox: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', padding: 16, paddingBottom: 16 },
+  modalBottomSpacer: { height: 20 },
   qHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   qTitle: { fontSize: 16, fontWeight: '700' },
   qHint: { fontSize: 11, marginBottom: 12 },

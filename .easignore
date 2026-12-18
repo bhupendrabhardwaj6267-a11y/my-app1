@@ -1,0 +1,4 @@
+backend/
+nexo-backend/
+node_modules/
+.git/

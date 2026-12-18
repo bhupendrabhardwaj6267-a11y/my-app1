@@ -5,15 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAudioPlayer } from 'expo-audio';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
+import { getProfile } from '../../ProfileStore';
 
 // ✅ FIX - Unlimited ke liye 8 alag query rotate karenge - Ek khatam to dusri!
-// Ek query me 12 hai, 8 query me 100+ hai, aur Jamendo se aur 100+!
 const TRENDING_QUERIES = ['arijit singh', 'punjabi hits', 'bollywood hits', 'lofi beats', 'english hits', 'tamil songs', 'honey singh', 'kishore kumar', 'shreya ghoshal', 'badshah', 'party songs', 'romantic songs'];
 
 // ✅ FIX - iTunes (30 sec) + Jamendo (Full Song) - Dono Free, No Key
 const fetchSongs = async (searchTerm = 'arijit singh', offset = 0) => {
   let list = [];
-  // 1. iTunes - limit 50 kar diya, pehle 20 tha!
   try {
     const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(searchTerm)}&media=music&entity=song&limit=50&offset=${offset}`);
     const json = await res.json();
@@ -33,7 +32,6 @@ const fetchSongs = async (searchTerm = 'arijit singh', offset = 0) => {
     list = [...list, ...itunes];
   } catch (e) { console.log('iTunes Error:', e); }
 
-  // 2. Jamendo - FULL SONG - 3 min tak ka!
   try {
     const jRes = await fetch(`https://api.jamendo.com/v3.0/tracks/?client_id=56d5c6f8&format=json&limit=30&offset=${offset}&search=${encodeURIComponent(searchTerm)}&include=musicinfo`);
     const jJson = await jRes.json();
@@ -69,8 +67,15 @@ export default function AddSoundScreen({ navigation, route }) {
     sub: themeC?.subText ?? themeC?.sub ?? '#9C9CA8',
   };
 
-  // ✅ FIX - Video Duration - CaptionScreen se aayega!
-  const VIDEO_DURATION = route.params?.videoDuration || 60;
+  // ✅ FIX 1 - Video Duration - UploadDetails durationSec bhejta hai, videoDuration nahi!
+  // Pehle hamesha 60 ho jata tha, ab sahi aayega
+  const VIDEO_DURATION = route.params?.videoDuration || route.params?.durationSec || route.params?.duration || 60;
+
+  // ✅ FIX 2 - Original Sound me @max.adreneline hardcoded tha, ab login wala naam aayega
+  const myProfile = (() => { try { return getProfile?.() || {}; } catch { return {}; } })();
+  const myHandle = String(myProfile.username || myProfile.handle || 'me').replace('@','');
+  const myName = String(myProfile.name || myProfile.fullName || myHandle || 'Me');
+  const myAvatar = myProfile.avatar || myProfile.photo || 'https://picsum.photos/seed/original/200/200';
 
   const [activeTab, setActiveTab] = useState('Trending');
   const [search, setSearch] = useState('');
@@ -85,7 +90,6 @@ export default function AddSoundScreen({ navigation, route }) {
 
   const loadInitial = useCallback(async () => {
     setLoading(true);
-    // ✅ FIX - Pehli baar 2 query ek saath laao, taaki 12 nahi, 60+ aaye!
     const [a, b] = await Promise.all([fetchSongs(TRENDING_QUERIES[0], 0), fetchSongs(TRENDING_QUERIES[1], 0)]);
     const combined = [...a, ...b];
     const seen = new Set();
@@ -132,17 +136,14 @@ export default function AddSoundScreen({ navigation, route }) {
 
   const displayedSongs = activeTab === 'Saved' ? songs.filter(s => s.isSaved) : songs;
 
-  // ✅ FIX - Unlimited LoadMore - Har baar NAYI query!
   const loadMore = async () => {
     if (loading || activeTab === 'Saved') return;
     setLoading(true);
     let more = [];
     if (search) {
-      // Search me hai to usi search ka next page - offset 200 se upar nahi jayega!
       const off = (page % 10) * 20;
       more = await fetchSongs(search, off);
     } else {
-      // ✅ Search khali hai to har baar NAYA Trending topic!
       const query = TRENDING_QUERIES[page % TRENDING_QUERIES.length];
       more = await fetchSongs(query, 0);
     }
@@ -154,7 +155,6 @@ export default function AddSoundScreen({ navigation, route }) {
       });
       setPage(p => p + 1);
     } else {
-      // Agar is query me kuch nahi mila to agle query pe jao, rukna nahi!
       setPage(p => p + 1);
     }
     setLoading(false);
@@ -162,13 +162,11 @@ export default function AddSoundScreen({ navigation, route }) {
 
   const toggleSave = (id) => { setSongs(prev => prev.map(s => s.id === id ? { ...s, isSaved: !s.isSaved } : s)); };
 
-  // ✅ FIX - Preview Video ke hisab se Loop hoga!
   const playPreview = async (item) => {
     try {
       if (currentPreviewId.current === item.id) { stopPreview(); return; }
       if (previewTimerRef.current) { clearTimeout(previewTimerRef.current); previewTimerRef.current = null; }
       previewPlayer.replace({ uri: item.url });
-      // 30 sec wala + 3 min video = LOOP ON! Full song hai to LOOP OFF!
       if (item.needLoop && VIDEO_DURATION > 30) {
         previewPlayer.loop = true;
       } else {
@@ -178,16 +176,16 @@ export default function AddSoundScreen({ navigation, route }) {
       previewPlayer.play();
       currentPreviewId.current = item.id;
       setPlayingId(item.id);
-      // ✅ Timer bhi video ke hisab se - 15 sec nahi, VIDEO jitna!
       previewTimerRef.current = setTimeout(() => {
         if (currentPreviewId.current === item.id) { stopPreview(); }
       }, Math.min(VIDEO_DURATION, 180) * 1000);
     } catch (e) { console.log('Preview Error:', e); }
   };
 
+  // ✅ FIX 3 - MAIN FIX - Pehle hamesha CaptionScreen pe bhejta tha, isliye UploadDetails pe sound kabhi pahuchta hi nahi tha!
+  // Ab jaha se aaye the wahi wapas jayega + pura data (caption, hashtag, location) wapas jayega
   const onSelectSound = async (item) => {
     stopPreview();
-    // ✅ FIX - Sab kuch bhej rahe hai - Loop info bhi, taaki Caption me bhi sahi baje!
     const cleanSound = {
       id: item.id, title: item.title, name: item.title, artist: item.artist,
       duration: item.duration, durationSec: item.durationSec || 30,
@@ -196,10 +194,28 @@ export default function AddSoundScreen({ navigation, route }) {
       videoDuration: VIDEO_DURATION,
       loopCount: item.needLoop ? Math.ceil(VIDEO_DURATION / (item.durationSec || 30)) : 1,
     };
-    navigation.navigate({
-      name: 'CaptionScreen',
-      params: { videoUri: route.params?.videoUri, videoDuration: VIDEO_DURATION, selectedSound: cleanSound },
-      merge: true,
+
+    const returnTo = route.params?.returnTo;
+    if (returnTo === 'UploadDetails' || returnTo === 'UploadDetailsScreen' || returnTo === 'UploadDetailsScreen ') {
+      navigation.navigate('UploadDetailsScreen', {
+        ...route.params,
+        selectedSound: cleanSound,
+        originalVol: route.params?.originalVol ?? 100,
+        addedVol: route.params?.addedVol ?? 100,
+        isOriginalMuted: route.params?.isOriginalMuted ?? false,
+        isAddedMuted: route.params?.isAddedMuted ?? false,
+      });
+      return;
+    }
+
+    // Warna pehle jaisa - CaptionScreen
+    navigation.navigate('CaptionScreen', {
+      videoUri: route.params?.videoUri,
+      videoDuration: VIDEO_DURATION,
+      durationSec: VIDEO_DURATION,
+      selectedSound: cleanSound,
+      ...route.params,
+      selectedSound: cleanSound,
     });
   };
 
@@ -258,7 +274,7 @@ export default function AddSoundScreen({ navigation, route }) {
           loading ? <ActivityIndicator color={DS.purple} style={{ marginTop: 50 }} /> :
           (<View style={{ alignItems: 'center', marginTop: 50 }}><Ionicons name="bookmark-outline" size={40} color={DS.sub} /><Text style={{ color: DS.sub, marginTop: 10 }}>{activeTab === 'Saved' ? 'No saved songs yet' : 'No songs found - Dusra naam try karo!'}</Text></View>)
         )}
-        ListHeaderComponent={() => (<><View style={[styles.originalCard, { backgroundColor: DS.card2 }]}><Image source={{ uri: 'https://picsum.photos/seed/original/200/200' }} style={styles.originalThumb} /><View style={styles.originalInfo}><Text style={[styles.originalTitle, { color: DS.text }]}>Original Sound</Text><Text style={[styles.originalSub, { color: DS.sub }]}>@max.adreneline</Text><Text style={[styles.originalSub, { color: DS.sub }]}>12.4K Shorts</Text></View></View><View style={[styles.tabRow, { borderBottomColor: DS.border }]}><Pressable style={[styles.tab, activeTab === 'Trending' && { borderBottomColor: DS.purple }]} onPress={() => setActiveTab('Trending')}><Text style={[styles.tabText, { color: DS.sub }, activeTab === 'Trending' && { color: DS.purple }]}>Trending ({songs.length})</Text></Pressable><Pressable style={[styles.tab, activeTab === 'Saved' && { borderBottomColor: DS.purple }]} onPress={() => setActiveTab('Saved')}><Text style={[styles.tabText, { color: DS.sub }, activeTab === 'Saved' && { color: DS.purple }]}>Saved ({songs.filter(s => s.isSaved).length})</Text></Pressable></View></>)}
+        ListHeaderComponent={() => (<><View style={[styles.originalCard, { backgroundColor: DS.card2 }]}><Image source={{ uri: myAvatar }} style={styles.originalThumb} /><View style={styles.originalInfo}><Text style={[styles.originalTitle, { color: DS.text }]}>Original Sound</Text><Text style={[styles.originalSub, { color: DS.sub }]}>@{myHandle} • {myName}</Text><Text style={[styles.originalSub, { color: DS.sub }]}>12.4K Shorts</Text></View></View><View style={[styles.tabRow, { borderBottomColor: DS.border }]}><Pressable style={[styles.tab, activeTab === 'Trending' && { borderBottomColor: DS.purple }]} onPress={() => setActiveTab('Trending')}><Text style={[styles.tabText, { color: DS.sub }, activeTab === 'Trending' && { color: DS.purple }]}>Trending ({songs.length})</Text></Pressable><Pressable style={[styles.tab, activeTab === 'Saved' && { borderBottomColor: DS.purple }]} onPress={() => setActiveTab('Saved')}><Text style={[styles.tabText, { color: DS.sub }, activeTab === 'Saved' && { color: DS.purple }]}>Saved ({songs.filter(s => s.isSaved).length})</Text></Pressable></View></>)}
         ListFooterComponent={() => loading ? <ActivityIndicator color={DS.purple} style={{ margin: 20 }} /> : null}
         contentContainerStyle={{ paddingBottom: 20 }}
       />

@@ -1,12 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, Pressable, Image } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Image, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonActions } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 import { getProfile } from '../../ProfileStore';
 
-// ✅ FIX - Koi bhi value object ho to sirf uska naam nikalega, object kabhi Text me nahi jayega
 const toText = (v, fallback = '') => {
   if (v === null || v === undefined) return fallback;
   if (typeof v === 'string' || typeof v === 'number') return String(v);
@@ -20,7 +19,6 @@ const getLocationName = (loc) => {
   return null;
 };
 
-// FIX - NAAM - ProfileStore se asli login wala naam, Arjun / @you fallback nahi
 const getMe = () => {
   try {
     const p = getProfile?.() || {};
@@ -29,6 +27,26 @@ const getMe = () => {
     if (username || name) return { username, handle: username, name: name || username, fullName: name || username, userId: String(p.id || p.userId || username), avatar: p.avatar || p.photo || null };
   } catch {}
   return { username: 'user', handle: 'user', name: 'User', fullName: 'User', userId: 'user', avatar: null };
+};
+
+const normalizeSound = (s, fallbackUrl) => {
+  if (!s) return null;
+  if (typeof s === 'string') return { id: s, title: s, name: s, artist: '', url: fallbackUrl || '', uri: fallbackUrl || '', cover: '', source: '', needLoop: true, loopCount: 1, durationSec: 30, duration: '', videoDuration: 0 };
+  const url = s.url || s.uri || fallbackUrl || '';
+  return {
+    id: s.id || url || s.title || s.name || '',
+    title: toText(s.title || s.name, ''),
+    name: toText(s.name || s.title, ''),
+    artist: toText(s.artist, ''),
+    url, uri: url,
+    cover: s.cover || '',
+    source: s.source || '',
+    needLoop: s.needLoop ?? true,
+    loopCount: s.loopCount ?? 1,
+    durationSec: s.durationSec || 30,
+    duration: s.duration || '',
+    videoDuration: s.videoDuration || 0,
+  };
 };
 
 export default function UploadSuccessScreen({ route, navigation }) {
@@ -46,11 +64,12 @@ export default function UploadSuccessScreen({ route, navigation }) {
 
   const {
     selectedQuality, totalMB, caption, video, videoUri, uri, fileUri,
-    selectedSound, addedSoundUrl: paramAddedSoundUrl,
+    selectedSound, addedSound, addedSoundUrl: paramAddedSoundUrl, addedSoundUri: paramAddedSoundUri,
+    addedSoundTitle: paramAddedSoundTitle, addedSoundArtist: paramAddedSoundArtist,
+    needLoop: paramNeedLoop, loopCount: paramLoopCount,
     originalVol, addedVol, isOriginalMuted, isAddedMuted,
     filter, effect, texts, cover: paramCover, thumbnail: paramThumb, customCover: paramCustomCover, hashtags, location, locationName: paramLocationName, locationObj,
     newVideo: paramNewVideo,
-    // FIX - NAAM - Uploading se aaya naam pehle lo, wahi asli uploader hai
     name: paramName, fullName: paramFullName, displayName: paramDisplayName, ownerName: paramOwnerName,
     username: paramUsername, handle: paramHandle, userId: paramUserId, avatar: paramAvatar, photo: paramPhoto,
   } = route.params || {};
@@ -63,13 +82,11 @@ export default function UploadSuccessScreen({ route, navigation }) {
     || '';
   const finalVideoUri = paramNewVideo?.video || paramNewVideo?.videoUri || video || videoUri || uri || fileUri || '';
 
-  // ✅ MAIN FIX - Location yahin pe pakka STRING bana diya. Chahe Uploading se object aaye ya string, aage sirf naam jayega.
   const cleanLocation = getLocationName(location) || getLocationName(paramLocationName) || getLocationName(locationObj) || getLocationName(paramNewVideo?.location) || getLocationName(paramNewVideo?.locationName) || null;
   const cleanCaption = toText(caption, '') || toText(paramNewVideo?.caption, '') || toText(paramNewVideo?.title, '') || 'My new video';
   const cleanFilter = toText(filter, 'normal') || toText(paramNewVideo?.filter, 'normal') || 'normal';
   const cleanEffect = toText(effect, 'none') || toText(paramNewVideo?.effect, 'none') || 'none';
 
-  // FIX - NAAM - 1st: Uploading se aaya naam, 2nd: newVideo me save naam, 3rd: ProfileStore se naam. @you / Arjun kabhi nahi
   const me = getMe();
   const myName = String(paramName || paramFullName || paramDisplayName || paramOwnerName || paramNewVideo?.name || paramNewVideo?.fullName || paramNewVideo?.displayName || paramNewVideo?.ownerName || me.name || 'User').trim();
   const myHandle = String(paramUsername || paramHandle || paramNewVideo?.username || paramNewVideo?.handle || me.username || 'user').replace('@','').trim() || 'user';
@@ -87,19 +104,31 @@ export default function UploadSuccessScreen({ route, navigation }) {
   const fullQualityLabel = toText(selectedQuality?.label, '1080p Full HD');
 
   const cleanSound = (() => {
-    const s = paramNewVideo?.selectedSound || selectedSound;
-    if (!s) return null;
-    if (typeof s === 'string') return { id: s, title: s, name: s, artist: '', url: paramNewVideo?.addedSoundUrl || paramAddedSoundUrl || '', uri: paramNewVideo?.addedSoundUrl || paramAddedSoundUrl || '', cover: '' };
-    const url = s.url || s.uri || paramNewVideo?.addedSoundUrl || paramAddedSoundUrl || '';
-    return { id: s.id, title: toText(s.title || s.name, ''), name: toText(s.name || s.title, ''), artist: toText(s.artist, ''), url, uri: url, cover: s.cover };
+    const s = paramNewVideo?.selectedSound || paramNewVideo?.addedSound || selectedSound || addedSound;
+    const fallbackUrl = paramNewVideo?.addedSoundUrl || paramNewVideo?.addedSoundUri || paramAddedSoundUrl || paramAddedSoundUri || '';
+    if (!s && !fallbackUrl) return null;
+    if (!s) return normalizeSound({ title: paramAddedSoundTitle || paramNewVideo?.addedSoundTitle, artist: paramAddedSoundArtist || paramNewVideo?.addedSoundArtist, url: fallbackUrl, needLoop: paramNeedLoop ?? paramNewVideo?.needLoop, loopCount: paramLoopCount ?? paramNewVideo?.loopCount }, fallbackUrl);
+    const c = normalizeSound(s, fallbackUrl);
+    if (paramAddedSoundTitle || paramNewVideo?.addedSoundTitle) { c.title = paramAddedSoundTitle || paramNewVideo?.addedSoundTitle; c.name = c.title; }
+    if (paramAddedSoundArtist || paramNewVideo?.addedSoundArtist) c.artist = paramAddedSoundArtist || paramNewVideo?.addedSoundArtist;
+    if (paramNeedLoop !== undefined) c.needLoop = paramNeedLoop;
+    else if (paramNewVideo?.needLoop !== undefined) c.needLoop = paramNewVideo.needLoop;
+    if (paramLoopCount !== undefined) c.loopCount = paramLoopCount;
+    else if (paramNewVideo?.loopCount !== undefined) c.loopCount = paramNewVideo.loopCount;
+    return c;
   })();
 
   const addedSoundUrl = cleanSound?.url || cleanSound?.uri || paramNewVideo?.addedSoundUrl || paramAddedSoundUrl || null;
 
+  const finalOriginalVol = originalVol ?? paramNewVideo?.originalVol ?? paramNewVideo?.originalVolume ?? 100;
+  const finalAddedVol = addedVol ?? paramNewVideo?.addedVol ?? paramNewVideo?.addedVolume ?? 100;
+  const finalIsOriginalMuted = isOriginalMuted ?? paramNewVideo?.isOriginalMuted ?? paramNewVideo?.originalMuted ?? false;
+  const finalIsAddedMuted = isAddedMuted ?? paramNewVideo?.isAddedMuted ?? paramNewVideo?.addedMuted ?? false;
+  const finalNeedLoop = paramNeedLoop ?? paramNewVideo?.needLoop ?? cleanSound?.needLoop ?? true;
+  const finalLoopCount = paramLoopCount ?? paramNewVideo?.loopCount ?? cleanSound?.loopCount ?? 1;
+
   const newShort = paramNewVideo ? {
     ...paramNewVideo,
-    // ✅ FIX - Spread ke BAAD overwrite - object wali location ko string se daba diya, ab Profile me crash nahi hoga
-    // FIX - NAAM - Spread ke baad naam bhi pakka overwrite, taaki purana Arjun / @you wapas na aaye
     name: myName, fullName: myName, displayName: myName, ownerName: myName,
     username: myHandle, handle: '@' + myHandle, userId: myUserId,
     avatar: myAvatar, photo: myAvatar,
@@ -109,10 +138,19 @@ export default function UploadSuccessScreen({ route, navigation }) {
     cover: safeCover, image: safeCover, thumbnail: safeCover,
     video: finalVideoUri, videoUri: finalVideoUri,
     selectedSound: cleanSound,
+    addedSound: cleanSound,
     addedSoundUrl: addedSoundUrl,
+    addedSoundUri: addedSoundUrl,
+    addedSoundTitle: cleanSound?.title || cleanSound?.name || '',
+    addedSoundArtist: cleanSound?.artist || '',
+    needLoop: finalNeedLoop,
+    loopCount: finalLoopCount,
+    originalVol: finalOriginalVol,
+    addedVol: finalAddedVol,
+    isOriginalMuted: finalIsOriginalMuted,
+    isAddedMuted: finalIsAddedMuted,
   } : {
     id: Date.now().toString(),
-    // FIX - NAAM - @you hata diya, ab asli naam aayega
     name: myName, fullName: myName, displayName: myName, ownerName: myName,
     username: myHandle, handle: '@' + myHandle, userId: myUserId,
     caption: cleanCaption, title: cleanCaption,
@@ -123,11 +161,17 @@ export default function UploadSuccessScreen({ route, navigation }) {
     avatar: myAvatar, photo: myAvatar,
     cover: safeCover, image: safeCover, thumbnail: safeCover,
     selectedSound: cleanSound,
+    addedSound: cleanSound,
     addedSoundUrl: addedSoundUrl,
-    originalVol: originalVol ?? 100,
-    addedVol: addedVol ?? 100,
-    isOriginalMuted: isOriginalMuted ?? false,
-    isAddedMuted: isAddedMuted ?? false,
+    addedSoundUri: addedSoundUrl,
+    addedSoundTitle: cleanSound?.title || '',
+    addedSoundArtist: cleanSound?.artist || '',
+    needLoop: finalNeedLoop,
+    loopCount: finalLoopCount,
+    originalVol: finalOriginalVol,
+    addedVol: finalAddedVol,
+    isOriginalMuted: finalIsOriginalMuted,
+    isAddedMuted: finalIsAddedMuted,
     filter: cleanFilter,
     effect: cleanEffect,
     texts: texts || [],
@@ -141,62 +185,98 @@ export default function UploadSuccessScreen({ route, navigation }) {
     navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Shorts', params: { newVideo: newShort } }] }));
   };
 
+  // ✅ FIX - Bottom 5 Icon - Isi screen pe fix - Navigate Fix
+  const goBottom = (name) => {
+    try {
+      if (name === 'Upload') { navigation.navigate('Upload'); return; }
+      if (name === 'Profile') { goToProfile(); return; }
+      if (name === 'Shorts') { goToShorts(); return; }
+      navigation.navigate(name);
+    } catch (e) { Alert.alert('Navigation', name + ' screen App.js me check karo'); }
+  };
+  const BottomNav = ({ active }) => (
+    <View style={[styles.bottomTabs, { borderTopColor: DS.border, backgroundColor: DS.bg }]}>
+      <Pressable onPress={() => goBottom('Home')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Home' ? 'home' : 'home-outline'} size={26} color={active === 'Home' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Shorts')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Shorts' ? 'play-circle' : 'play-circle-outline'} size={26} color={active === 'Shorts' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Upload')} hitSlop={12} style={[styles.tabPlus, { backgroundColor: DS.purple }]}>
+        <Ionicons name="add" size={28} color="#fff" />
+      </Pressable>
+      <Pressable onPress={() => goBottom('ChatScreen')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'ChatScreen' ? 'chatbubble' : 'chatbubble-outline'} size={24} color={active === 'ChatScreen' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Profile')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Profile' ? 'person' : 'person-outline'} size={24} color={active === 'Profile' ? DS.purple : DS.sub} />
+      </Pressable>
+    </View>
+  );
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
-      <View style={styles.container}>
-        <View style={[styles.checkCircle, { backgroundColor: DS.purple }]}>
-          <Ionicons name="checkmark" size={42} color="white" />
-        </View>
-        <Text style={[styles.title, { color: DS.text }]}>Post Uploaded!</Text>
-        <Text style={[styles.sub, { color: DS.sub }]}>Your video is now live in {fullQualityLabel}</Text>
+      {/* ✅ FIX - Scrolling - Koi bhi text / button icon ke neeche aaye to scroll karke dikhega */}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <View style={styles.container}>
+          <View style={[styles.checkCircle, { backgroundColor: DS.purple }]}>
+            <Ionicons name="checkmark" size={42} color="white" />
+          </View>
+          <Text style={[styles.title, { color: DS.text }]}>Post Uploaded!</Text>
+          <Text style={[styles.sub, { color: DS.sub }]}>Your video is now live in {fullQualityLabel}</Text>
 
-        {safeCover ? (
-          <View style={[styles.thumbBox, { borderColor: DS.border }]}>
-            <Image source={{ uri: safeCover }} style={styles.thumb} resizeMode="cover" />
-            <View style={styles.playBadge}><Ionicons name="play" size={14} color="#fff" /></View>
-            <View style={styles.thumbInfo}>
-              <Text style={[styles.thumbTitle, { color: DS.text }]} numberOfLines={2}>{newShort.caption || 'My new video'}</Text>
-              <Text style={[styles.thumbSub, { color: DS.sub }]} numberOfLines={1}>{shortQuality} • {totalMB || '12.4'} MB</Text>
+          {safeCover ? (
+            <View style={[styles.thumbBox, { borderColor: DS.border }]}>
+              <Image source={{ uri: safeCover }} style={styles.thumb} resizeMode="cover" />
+              <View style={styles.playBadge}><Ionicons name="play" size={14} color="#fff" /></View>
+              <View style={styles.thumbInfo}>
+                <Text style={[styles.thumbTitle, { color: DS.text }]} numberOfLines={2}>{newShort.caption || 'My new video'}</Text>
+                <Text style={[styles.thumbSub, { color: DS.sub }]} numberOfLines={1}>{shortQuality} • {totalMB || '12.4'} MB</Text>
+              </View>
+            </View>
+          ) : null}
+
+          {cleanSound ? (
+            <Text style={[styles.soundText, { color: DS.purple }]} numberOfLines={1}>{toText(cleanSound.title || cleanSound.name, '')} • Original {newShort.isOriginalMuted ? 'Muted' : `${newShort.originalVol}%`} • Added {newShort.isAddedMuted ? 'Muted' : `${newShort.addedVol}%`}</Text>
+          ) : null}
+
+          <View style={[styles.statsBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
+            <View style={styles.stat}>
+              <Text style={[styles.statVal, { color: DS.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{totalMB || '12.4'} MB</Text>
+              <Text style={[styles.statLabel, { color: DS.sub }]}>Size</Text>
+            </View>
+            <View style={[styles.divider, { backgroundColor: DS.border }]} />
+            <View style={styles.stat}>
+              <Text style={[styles.statVal, { color: DS.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{shortQuality}</Text>
+              <Text style={[styles.statLabel, { color: DS.sub }]}>Quality</Text>
+            </View>
+            <View style={[styles.divider, { backgroundColor: DS.border }]} />
+            <View style={styles.stat}>
+              <Text style={[styles.statVal, { color: DS.text }]} numberOfLines={1}>100%</Text>
+              <Text style={[styles.statLabel, { color: DS.sub }]}>Done</Text>
             </View>
           </View>
-        ) : null}
 
-        {cleanSound ? (
-          <Text style={[styles.soundText, { color: DS.purple }]} numberOfLines={1}>{toText(cleanSound.title || cleanSound.name, '')} • Original {newShort.isOriginalMuted ? 'Muted' : `${newShort.originalVol}%`} • Added {newShort.isAddedMuted ? 'Muted' : `${newShort.addedVol}%`}</Text>
-        ) : null}
-
-        <View style={[styles.statsBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
-          <View style={styles.stat}>
-            <Text style={[styles.statVal, { color: DS.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{totalMB || '12.4'} MB</Text>
-            <Text style={[styles.statLabel, { color: DS.sub }]}>Size</Text>
+          <View style={styles.btnRow}>
+            <Pressable style={[styles.primaryBtn, { backgroundColor: DS.purple }]} onPress={goToProfile}>
+              <Text style={styles.primaryText}>View in Profile</Text>
+            </Pressable>
+            <Pressable style={[styles.secondaryBtn, { backgroundColor: DS.card2, borderColor: DS.border }]} onPress={goToShorts}>
+              <Text style={[styles.secondaryText, { color: DS.text }]}>View in Shorts</Text>
+            </Pressable>
           </View>
-          <View style={[styles.divider, { backgroundColor: DS.border }]} />
-          <View style={styles.stat}>
-            <Text style={[styles.statVal, { color: DS.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{shortQuality}</Text>
-            <Text style={[styles.statLabel, { color: DS.sub }]}>Quality</Text>
-          </View>
-          <View style={[styles.divider, { backgroundColor: DS.border }]} />
-          <View style={styles.stat}>
-            <Text style={[styles.statVal, { color: DS.text }]} numberOfLines={1}>100%</Text>
-            <Text style={[styles.statLabel, { color: DS.sub }]}>Done</Text>
-          </View>
+          <View style={{ height: 20 }} />
         </View>
-
-        <View style={styles.btnRow}>
-          <Pressable style={[styles.primaryBtn, { backgroundColor: DS.purple }]} onPress={goToProfile}>
-            <Text style={styles.primaryText}>View in Profile</Text>
-          </Pressable>
-          <Pressable style={[styles.secondaryBtn, { backgroundColor: DS.card2, borderColor: DS.border }]} onPress={goToShorts}>
-            <Text style={[styles.secondaryText, { color: DS.text }]}>View in Shorts</Text>
-          </Pressable>
-        </View>
-      </View>
+      </ScrollView>
+      {/* ✅ FIX - Bottom Icon - Fix jagah pe - Neeche chipka, udega nahi */}
+      <BottomNav active="Shorts" />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+  scrollContent: { flexGrow: 1, justifyContent: 'center', paddingBottom: 20 },
   container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   checkCircle: { width: 90, height: 90, borderRadius: 45, alignItems: 'center', justifyContent: 'center', marginBottom: 20 },
   title: { fontSize: 22, fontWeight: '800' },
@@ -218,4 +298,8 @@ const styles = StyleSheet.create({
   primaryText: { color: 'white', fontWeight: '700' },
   secondaryBtn: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', borderWidth: 1 },
   secondaryText: { fontWeight: '600' },
+  // ✅ FIX - Bottom 5 Icon - Fix jagah pe - Back button se 20px upar, udega nahi
+  bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
+  bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

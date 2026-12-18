@@ -177,7 +177,6 @@ export default function LongAdjustScreen({ route, navigation }) {
     console.log('ADJUST -> COVER FINAL DURATION:', finalDuration);
     try { player?.pause(); } catch {}
     navigation.navigate('LongCover', {
-      // ✅ FIX - Pehle wali saari cheezein aage bhejo - taaki naam / user khoye nahi
       ...params,
       videoUri, startTime: 0, endTime: finalDuration, start: 0, end: 1,
       speed, isBoosted, isCleaned, isSmartCut, chapters,
@@ -185,7 +184,6 @@ export default function LongAdjustScreen({ route, navigation }) {
       isCaptionOn, captionStyle, captionText,
       selectedSound, originalVol, addedVol, isOriginalMuted, isAddedMuted,
       fromUpload: true, postTo: 'Long',
-      // ✅ FIX - Username / Name aage bhejna zaroori hai, warna aage Arjun aa jayega
       username: params?.username || params?.from || params?.userId || '',
       name: params?.name || params?.fullName || '',
       userId: params?.userId || params?.id || '',
@@ -205,7 +203,6 @@ export default function LongAdjustScreen({ route, navigation }) {
     ? { fontSize: 18, fontWeight: '800', backgroundColor: DS.purple, color: '#fff', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#fff' }
     : { fontSize: 16, fontWeight: '700', backgroundColor: 'rgba(0,0,0,0.75)', color: '#fff', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 };
 
-  // ✅ FIX - Sound ka naam Arjun se hataya - ab generic naam hai
   const SOUNDS = [
     { id: '1', name: 'Calm Vibes', dur: '0:32' },
     { id: '2', name: 'Sunset Love - Diya', dur: '0:28' },
@@ -233,97 +230,110 @@ export default function LongAdjustScreen({ route, navigation }) {
         <Pressable onPress={handleNext} style={[styles.nextBtn, { backgroundColor: DS.purple }]}><Text style={styles.nextTxt}>Next</Text><Ionicons name="arrow-forward" size={14} color="#fff" /></Pressable>
       </View>
 
-      <View style={styles.previewContainer}>
-        <VideoView player={player} style={styles.video} contentFit="contain" allowsFullscreen={false} />
-        {isCaptionOn && getLiveCaption() ? <View style={styles.captionWrap}><Text style={captionStyleObj}>{getLiveCaption()}</Text></View> : null}
-        <Pressable style={styles.playBtn} onPress={togglePlay}><Ionicons name={isPlaying ? 'pause' : 'play'} size={28} color="white" /></Pressable>
-        <View style={styles.timeBadge}><Text style={styles.timeBadgeTxt}>{currentTime.toFixed(1)}s / {totalDuration.toFixed(1)}s • {speed}x</Text></View>
-        <View style={[styles.longBadge, { backgroundColor: DS.purple }]}><Text style={styles.longBadgeTxt}>LONG • {isCleaned ? 'CLEANED ✓' : ''} {isSmartCut ? '• SMART CUT' : ''}</Text></View>
-        {selectedSound && !isAddedMuted ? <View style={styles.soundBadge}><Ionicons name="musical-notes" size={12} color="#A78BFA" /><Text style={styles.soundTxt}>🎵 {selectedSound.name || selectedSound.title} • {addedVol}%</Text></View> : null}
-      </View>
-
-      <View style={[styles.infoCard, { backgroundColor: DS.card, borderColor: DS.border }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.infoTitle, { color: DS.text }]}>Video Ready • {totalDuration > 0 ? formatTime(totalDuration) : 'Loading...'}</Text>
-          <Text style={[styles.infoSub, { color: DS.sub }]}>{speed}x Speed • {isBoosted ? 'Boost 200% • ' : ''}{isCaptionOn ? 'Captions ON • ' : ''}{chapters.length > 0 ? `${chapters.length} Chapters • ` : ''}{selectedSound ? selectedSound.name : 'Original Sound'}</Text>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+        <View style={styles.previewContainer}>
+          <VideoView player={player} style={styles.video} contentFit="contain" allowsFullscreen={false} />
+          {isCaptionOn && getLiveCaption() ? <View style={styles.captionWrap}><Text style={captionStyleObj}>{getLiveCaption()}</Text></View> : null}
+          <Pressable style={styles.playBtn} onPress={togglePlay}><Ionicons name={isPlaying ? 'pause' : 'play'} size={28} color="white" /></Pressable>
+          <View style={styles.timeBadge}><Text style={styles.timeBadgeTxt}>{currentTime.toFixed(1)}s / {totalDuration.toFixed(1)}s • {speed}x</Text></View>
+          <View style={[styles.longBadge, { backgroundColor: DS.purple }]}><Text style={styles.longBadgeTxt}>LONG • {isCleaned ? 'CLEANED ✓' : ''} {isSmartCut ? '• SMART CUT' : ''}</Text></View>
+          {selectedSound && !isAddedMuted ? <View style={styles.soundBadge}><Ionicons name="musical-notes" size={12} color="#A78BFA" /><Text style={styles.soundTxt}>🎵 {selectedSound.name || selectedSound.title} • {addedVol}%</Text></View> : null}
         </View>
-        <View style={[styles.infoBadge, { backgroundColor: DS.purpleSoft, borderColor: DS.purple }]}><Text style={[styles.infoBadgeTxt, { color: DS.purple }]}>{chapters.length} CH</Text></View>
-      </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.toolsRow} contentContainerStyle={{ paddingRight: 20, paddingLeft: 16 }}>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, speed !== 1 && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('speed')}><Ionicons name="speedometer-outline" size={20} color={speed !== 1 ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: speed !== 1 ? 'white' : DS.text }]}>Speed {speed}x</Text></Pressable>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isBoosted && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('volume')}><Ionicons name="volume-high-outline" size={20} color={isBoosted ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isBoosted ? 'white' : DS.text }]}>Volume Boost</Text></Pressable>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }]} onPress={() => setActiveModal('chapter')}><Ionicons name="bookmark-outline" size={20} color={DS.purple} /><Text style={[styles.toolTxt, { color: DS.text }]}>Chapters {chapters.length > 0 ? `(${chapters.length})` : ''}</Text></Pressable>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isCleaned && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('clean')}><Ionicons name="sparkles-outline" size={20} color={isCleaned ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isCleaned ? 'white' : DS.text }]}>AI Clean Audio</Text></Pressable>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isSmartCut && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('smart')}><Ionicons name="cut-outline" size={20} color={isSmartCut ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isSmartCut ? 'white' : DS.text }]}>Smart Cut</Text></Pressable>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isCaptionOn && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('caption')}><Ionicons name="chatbox-ellipses-outline" size={20} color={isCaptionOn ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isCaptionOn ? 'white' : DS.text }]}>Auto Captions {isCaptionOn ? 'ON' : ''}</Text></Pressable>
-        <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, selectedSound && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('mixer')}><Ionicons name="musical-notes-outline" size={20} color={selectedSound ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: selectedSound ? 'white' : DS.text }]}>Sound Mixer</Text></Pressable>
+        {/* ✅ FIX - Video Ready card ke neeche 16px gap - Ab chipkega nahi */}
+        <View style={[styles.infoCard, { backgroundColor: DS.card, borderColor: DS.border }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.infoTitle, { color: DS.text }]}>Video Ready • {totalDuration > 0 ? formatTime(totalDuration) : 'Loading...'}</Text>
+            <Text style={[styles.infoSub, { color: DS.sub }]}>{speed}x Speed • {isBoosted ? 'Boost 200% • ' : ''}{isCaptionOn ? 'Captions ON • ' : ''}{chapters.length > 0 ? `${chapters.length} Chapters • ` : ''}{selectedSound ? selectedSound.name : 'Original Sound'}</Text>
+          </View>
+          <View style={[styles.infoBadge, { backgroundColor: DS.purpleSoft, borderColor: DS.purple }]}><Text style={[styles.infoBadgeTxt, { color: DS.purple }]}>{chapters.length} CH</Text></View>
+        </View>
+
+        {/* ✅ FIX - Tools wale row ke upar 16px gap + neeche 8px - Chipka hua nahi dikhega */}
+        <View style={styles.toolsWrap}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: 20, paddingLeft: 16, paddingTop: 4, paddingBottom: 4 }}>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, speed !== 1 && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('speed')}><Ionicons name="speedometer-outline" size={20} color={speed !== 1 ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: speed !== 1 ? 'white' : DS.text }]}>Speed {speed}x</Text></Pressable>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isBoosted && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('volume')}><Ionicons name="volume-high-outline" size={20} color={isBoosted ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isBoosted ? 'white' : DS.text }]}>Volume Boost</Text></Pressable>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }]} onPress={() => setActiveModal('chapter')}><Ionicons name="bookmark-outline" size={20} color={DS.purple} /><Text style={[styles.toolTxt, { color: DS.text }]}>Chapters {chapters.length > 0 ? `(${chapters.length})` : ''}</Text></Pressable>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isCleaned && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('clean')}><Ionicons name="sparkles-outline" size={20} color={isCleaned ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isCleaned ? 'white' : DS.text }]}>AI Clean Audio</Text></Pressable>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isSmartCut && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('smart')}><Ionicons name="cut-outline" size={20} color={isSmartCut ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isSmartCut ? 'white' : DS.text }]}>Smart Cut</Text></Pressable>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, isCaptionOn && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('caption')}><Ionicons name="chatbox-ellipses-outline" size={20} color={isCaptionOn ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: isCaptionOn ? 'white' : DS.text }]}>Auto Captions {isCaptionOn ? 'ON' : ''}</Text></Pressable>
+            <Pressable style={[styles.toolBtn, { backgroundColor: DS.toolBg, borderColor: DS.toolBorder }, selectedSound && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => setActiveModal('mixer')}><Ionicons name="musical-notes-outline" size={20} color={selectedSound ? 'white' : DS.purple} /><Text style={[styles.toolTxt, { color: selectedSound ? 'white' : DS.text }]}>Sound Mixer</Text></Pressable>
+          </ScrollView>
+        </View>
+
+        {chapters.length > 0 && (
+          <View style={[styles.chapterBox, { backgroundColor: DS.card }]}>
+            <Text style={{ color: DS.text, fontWeight: '700' }}>Chapters: {chapters.length}</Text>
+            {chapters.map((c, i) => (
+              <View key={i} style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
+                <Text style={{ color: DS.purple, fontSize: 12, fontWeight: '700' }}>{c.time.toFixed(1)}s</Text>
+                <Text style={{ color: DS.text, fontSize: 12, flex: 1 }}>{c.title}</Text>
+                <Pressable onPress={() => seekTo(c.time)}><Text style={{ color: DS.purple, fontSize: 12, fontWeight: '800' }}>GO →</Text></Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+        <View style={{ height: 20 }} />
       </ScrollView>
 
-      {chapters.length > 0 && (
-        <View style={[styles.chapterBox, { backgroundColor: DS.card }]}>
-          <Text style={{ color: DS.text, fontWeight: '700' }}>Chapters: {chapters.length}</Text>
-          {chapters.map((c, i) => (
-            <View key={i} style={{ flexDirection: 'row', gap: 8, marginTop: 8, alignItems: 'center' }}>
-              <Text style={{ color: DS.purple, fontSize: 12, fontWeight: '700' }}>{c.time.toFixed(1)}s</Text>
-              <Text style={{ color: DS.text, fontSize: 12, flex: 1 }}>{c.title}</Text>
-              <Pressable onPress={() => seekTo(c.time)}><Text style={{ color: DS.purple, fontSize: 12, fontWeight: '800' }}>GO →</Text></Pressable>
-            </View>
-          ))}
-        </View>
-      )}
-
-      <Modal visible={activeModal === 'speed'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Playback Speed - Video turant badlega</Text>{[0.5, 1, 1.25, 1.5, 2].map(v => <Pressable key={v} style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, speed === v && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => { setSpeed(v); setActiveModal(null); }}><Text style={{ color: speed === v ? 'white' : DS.text }}>{v}x {v === 1 ? '• Normal' : v < 1 ? '• Slow' : '• Fast'}</Text></Pressable>)}<Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable></View></View></Modal>
-      <Modal visible={activeModal === 'volume'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Volume Boost 200%</Text><Text style={{ color: DS.sub, fontSize: 12, marginBottom: 8 }}>Awaz ko 200% tak badhaye</Text><Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isBoosted && { backgroundColor: DS.purple }]} onPress={() => { setIsBoosted(!isBoosted); setActiveModal(null); }}><Text style={{ color: isBoosted ? 'white' : DS.text }}>{isBoosted ? 'Boost ON 200% 🔊' : 'Enable Boost 200%'}</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable></View></View></Modal>
-      <Modal visible={activeModal === 'chapter'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Add Chapter at {currentTime.toFixed(1)}s</Text><TextInput style={[styles.input, { backgroundColor: DS.inputBg, color: DS.text, borderColor: DS.inputBorder }]} placeholder="Chapter title - Intro, Main, Outro..." placeholderTextColor={DS.sub} value={chapterTitle} onChangeText={setChapterTitle} /><Pressable style={[styles.option, { backgroundColor: DS.purple }]} onPress={() => { setChapters([...chapters, { time: currentTime, title: chapterTitle || `Chapter ${chapters.length + 1}` }]); setChapterTitle(''); setActiveModal(null); }}><Text style={{ color: 'white' }}>Add Chapter</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable></View></View></Modal>
-      <Modal visible={activeModal === 'clean'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>AI Clean Audio</Text><Text style={{ color: DS.sub, fontSize: 12, marginBottom: 8 }}>Background hawa / shor auto clean hoga</Text><Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isCleaned && { backgroundColor: DS.purple }]} onPress={() => { setIsCleaned(!isCleaned); setActiveModal(null); }}><Text style={{ color: isCleaned ? 'white' : DS.text }}>{isCleaned ? 'Cleaned ✓ ON' : 'Enable AI Clean'}</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable></View></View></Modal>
-      <Modal visible={activeModal === 'smart'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Smart Cut Silence</Text><Text style={{ color: DS.sub, fontSize: 12, marginBottom: 8 }}>Upload pe start / end se chup wala part auto katega</Text><Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isSmartCut && { backgroundColor: DS.purple }]} onPress={handleSmartCut}><Text style={{ color: isSmartCut ? 'white' : DS.text }}>{isSmartCut ? 'Silence Cut ON ✂️' : 'Enable Smart Cut'}</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable></View></View></Modal>
+      <Modal visible={activeModal === 'speed'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Playback Speed - Video turant badlega</Text>{[0.5, 1, 1.25, 1.5, 2].map(v => <Pressable key={v} style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, speed === v && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => { setSpeed(v); setActiveModal(null); }}><Text style={{ color: speed === v ? 'white' : DS.text }}>{v}x {v === 1 ? '• Normal' : v < 1 ? '• Slow' : '• Fast'}</Text></Pressable>)}<Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
+      <Modal visible={activeModal === 'volume'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Volume Boost 200%</Text><Text style={{ color: DS.sub, fontSize: 12, marginBottom: 8 }}>Awaz ko 200% tak badhaye</Text><Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isBoosted && { backgroundColor: DS.purple }]} onPress={() => { setIsBoosted(!isBoosted); setActiveModal(null); }}><Text style={{ color: isBoosted ? 'white' : DS.text }}>{isBoosted ? 'Boost ON 200% 🔊' : 'Enable Boost 200%'}</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
+      <Modal visible={activeModal === 'chapter'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Add Chapter at {currentTime.toFixed(1)}s</Text><TextInput style={[styles.input, { backgroundColor: DS.inputBg, color: DS.text, borderColor: DS.inputBorder }]} placeholder="Chapter title - Intro, Main, Outro..." placeholderTextColor={DS.sub} value={chapterTitle} onChangeText={setChapterTitle} /><Pressable style={[styles.option, { backgroundColor: DS.purple }]} onPress={() => { setChapters([...chapters, { time: currentTime, title: chapterTitle || `Chapter ${chapters.length + 1}` }]); setChapterTitle(''); setActiveModal(null); }}><Text style={{ color: 'white' }}>Add Chapter</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
+      <Modal visible={activeModal === 'clean'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>AI Clean Audio</Text><Text style={{ color: DS.sub, fontSize: 12, marginBottom: 8 }}>Background hawa / shor auto clean hoga</Text><Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isCleaned && { backgroundColor: DS.purple }]} onPress={() => { setIsCleaned(!isCleaned); setActiveModal(null); }}><Text style={{ color: isCleaned ? 'white' : DS.text }}>{isCleaned ? 'Cleaned ✓ ON' : 'Enable AI Clean'}</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
+      <Modal visible={activeModal === 'smart'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Smart Cut Silence</Text><Text style={{ color: DS.sub, fontSize: 12, marginBottom: 8 }}>Upload pe start / end se chup wala part auto katega</Text><Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isSmartCut && { backgroundColor: DS.purple }]} onPress={handleSmartCut}><Text style={{ color: isSmartCut ? 'white' : DS.text }}>{isSmartCut ? 'Silence Cut ON ✂️' : 'Enable Smart Cut'}</Text></Pressable><Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
 
       <Modal visible={activeModal === 'caption'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}>
-        <Text style={[styles.modalTitle, { color: DS.text }]}>Auto Captions - AI Subtitles</Text>
-        <Text style={{ color: DS.sub, fontSize: 12, marginBottom: 10 }}>Video pe live subtitles aayenge</Text>
-        <TextInput style={[styles.input, { backgroundColor: DS.inputBg, color: DS.text, borderColor: DS.inputBorder }]} placeholder="Apna caption likho..." placeholderTextColor={DS.sub} value={captionText} onChangeText={setCaptionText} />
-        <Text style={{ color: DS.text, fontWeight: '700', marginTop: 14, marginBottom: 8 }}>Caption Style</Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {['classic', 'bold', 'neon'].map(s => (
-            <Pressable key={s} onPress={() => setCaptionStyle(s)} style={[styles.styleChip, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, captionStyle === s && { backgroundColor: DS.purple, borderColor: DS.purple }]}>
-              <Text style={{ color: captionStyle === s ? '#fff' : DS.text, fontSize: 12, fontWeight: '700' }}>{s === 'classic' ? 'Classic' : s === 'bold' ? 'Bold' : 'Neon 🔥'}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={{ backgroundColor: '#0A0A14', padding: 12, borderRadius: 12, marginTop: 12, alignItems: 'center' }}>
-          <Text style={captionStyle === 'bold' ? { color: '#fff', fontWeight: '900', fontSize: 18 } : captionStyle === 'neon' ? { color: '#fff', fontWeight: '800', backgroundColor: DS.purple, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 } : { color: '#fff', fontWeight: '700' }}>{captionText || 'Preview...'}</Text>
-          <Text style={{ color: '#888', fontSize: 10, marginTop: 6 }}>Preview - Aise dikhega video pe</Text>
-        </View>
-        <Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isCaptionOn && { backgroundColor: DS.purple }]} onPress={() => { setIsCaptionOn(!isCaptionOn); setActiveModal(null); }}><Text style={{ color: isCaptionOn ? 'white' : DS.text }}>{isCaptionOn ? 'Captions ON ✓ - Band karo' : 'Enable Auto Captions'}</Text></Pressable>
-        <Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+          <Text style={[styles.modalTitle, { color: DS.text }]}>Auto Captions - AI Subtitles</Text>
+          <Text style={{ color: DS.sub, fontSize: 12, marginBottom: 10 }}>Video pe live subtitles aayenge</Text>
+          <TextInput style={[styles.input, { backgroundColor: DS.inputBg, color: DS.text, borderColor: DS.inputBorder }]} placeholder="Apna caption likho..." placeholderTextColor={DS.sub} value={captionText} onChangeText={setCaptionText} />
+          <Text style={{ color: DS.text, fontWeight: '700', marginTop: 14, marginBottom: 8 }}>Caption Style</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {['classic', 'bold', 'neon'].map(s => (
+              <Pressable key={s} onPress={() => setCaptionStyle(s)} style={[styles.styleChip, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, captionStyle === s && { backgroundColor: DS.purple, borderColor: DS.purple }]}>
+                <Text style={{ color: captionStyle === s ? '#fff' : DS.text, fontSize: 12, fontWeight: '700' }}>{s === 'classic' ? 'Classic' : s === 'bold' ? 'Bold' : 'Neon 🔥'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={{ backgroundColor: '#0A0A14', padding: 12, borderRadius: 12, marginTop: 12, alignItems: 'center' }}>
+            <Text style={captionStyle === 'bold' ? { color: '#fff', fontWeight: '900', fontSize: 18 } : captionStyle === 'neon' ? { color: '#fff', fontWeight: '800', backgroundColor: DS.purple, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 20 } : { color: '#fff', fontWeight: '700' }}>{captionText || 'Preview...'}</Text>
+            <Text style={{ color: '#888', fontSize: 10, marginTop: 6 }}>Preview - Aise dikhega video pe</Text>
+          </View>
+          <Pressable style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, isCaptionOn && { backgroundColor: DS.purple }]} onPress={() => { setIsCaptionOn(!isCaptionOn); setActiveModal(null); }}><Text style={{ color: isCaptionOn ? 'white' : DS.text }}>{isCaptionOn ? 'Captions ON ✓ - Band karo' : 'Enable Auto Captions'}</Text></Pressable>
+          <Pressable style={styles.closeBtn} onPress={() => setActiveModal(null)}><Text style={{ color: DS.sub }}>Close</Text></Pressable>
+        </ScrollView>
+        <View style={styles.modalBottomSpacer} />
       </View></View></Modal>
 
       <Modal visible={activeModal === 'mixer'} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}>
-        <Text style={[styles.modalTitle, { color: DS.text }]}>Smart Sound Mixer</Text>
-        <Text style={{ color: DS.sub, fontSize: 12, marginBottom: 12 }}>Original awaz aur Music ko alag-alag set karo</Text>
-        <Text style={{ color: DS.text, fontWeight: '700', fontSize: 13 }}>🎵 Music Select</Text>
-        {SOUNDS.map(m => (
-          <Pressable key={m.id} onPress={() => setSelectedSound(m.id === '4' ? null : m)} style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, selectedSound?.id === m.id && { backgroundColor: DS.purple, borderColor: DS.purple }]}>
-            <Text style={{ color: selectedSound?.id === m.id ? 'white' : DS.text }}>{m.name} {m.dur ? `• ${m.dur}` : ''}</Text>
-            {selectedSound?.id === m.id ? <Ionicons name="checkmark-circle" size={20} color="#fff" /> : null}
-          </Pressable>
-        ))}
-        <View style={{ marginTop: 16 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: DS.text, fontWeight: '700' }}>🎤 Original Voice - {isOriginalMuted ? 'MUTED' : `${originalVol}%`}</Text>
-            <Pressable onPress={() => setIsOriginalMuted(!isOriginalMuted)} style={[styles.muteBtn, { backgroundColor: DS.optionBg }, isOriginalMuted && { backgroundColor: '#FF3B30' }]}><Text style={{ color: isOriginalMuted ? 'white' : DS.text, fontSize: 11, fontWeight: '800' }}>{isOriginalMuted ? 'UNMUTE' : 'MUTE'}</Text></Pressable>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 8 }}>
+          <Text style={[styles.modalTitle, { color: DS.text }]}>Smart Sound Mixer</Text>
+          <Text style={{ color: DS.sub, fontSize: 12, marginBottom: 12 }}>Original awaz aur Music ko alag-alag set karo</Text>
+          <Text style={{ color: DS.text, fontWeight: '700', fontSize: 13 }}>🎵 Music Select</Text>
+          {SOUNDS.map(m => (
+            <Pressable key={m.id} onPress={() => setSelectedSound(m.id === '4' ? null : m)} style={[styles.option, { backgroundColor: DS.optionBg, borderColor: DS.toolBorder }, selectedSound?.id === m.id && { backgroundColor: DS.purple, borderColor: DS.purple }]}>
+              <Text style={{ color: selectedSound?.id === m.id ? 'white' : DS.text }}>{m.name} {m.dur ? `• ${m.dur}` : ''}</Text>
+              {selectedSound?.id === m.id ? <Ionicons name="checkmark-circle" size={20} color="#fff" /> : null}
+            </Pressable>
+          ))}
+          <View style={{ marginTop: 16 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ color: DS.text, fontWeight: '700' }}>🎤 Original Voice - {isOriginalMuted ? 'MUTED' : `${originalVol}%`}</Text>
+              <Pressable onPress={() => setIsOriginalMuted(!isOriginalMuted)} style={[styles.muteBtn, { backgroundColor: DS.optionBg }, isOriginalMuted && { backgroundColor: '#FF3B30' }]}><Text style={{ color: isOriginalMuted ? 'white' : DS.text, fontSize: 11, fontWeight: '800' }}>{isOriginalMuted ? 'UNMUTE' : 'MUTE'}</Text></Pressable>
+            </View>
+            <Slider minimumValue={0} maximumValue={100} value={originalVol} onValueChange={setOriginalVol} minimumTrackTintColor={DS.purple} maximumTrackTintColor={DS.toolBorder} thumbTintColor={dark ? '#fff' : DS.purple} />
           </View>
-          <Slider minimumValue={0} maximumValue={100} value={originalVol} onValueChange={setOriginalVol} minimumTrackTintColor={DS.purple} maximumTrackTintColor={DS.toolBorder} thumbTintColor={dark ? '#fff' : DS.purple} />
-        </View>
-        <View style={{ marginTop: 8 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={{ color: DS.text, fontWeight: '700' }}>🎵 Added Music - {isAddedMuted ? 'MUTED' : `${addedVol}%`}</Text>
-            <Pressable onPress={() => setIsAddedMuted(!isAddedMuted)} style={[styles.muteBtn, { backgroundColor: DS.optionBg }, isAddedMuted && { backgroundColor: '#FF3B30' }]}><Text style={{ color: isAddedMuted ? 'white' : DS.text, fontSize: 11, fontWeight: '800' }}>{isAddedMuted ? 'UNMUTE' : 'MUTE'}</Text></Pressable>
+          <View style={{ marginTop: 8 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={{ color: DS.text, fontWeight: '700' }}>🎵 Added Music - {isAddedMuted ? 'MUTED' : `${addedVol}%`}</Text>
+              <Pressable onPress={() => setIsAddedMuted(!isAddedMuted)} style={[styles.muteBtn, { backgroundColor: DS.optionBg }, isAddedMuted && { backgroundColor: '#FF3B30' }]}><Text style={{ color: isAddedMuted ? 'white' : DS.text, fontSize: 11, fontWeight: '800' }}>{isAddedMuted ? 'UNMUTE' : 'MUTE'}</Text></Pressable>
+            </View>
+            <Slider minimumValue={0} maximumValue={100} value={addedVol} onValueChange={setAddedVol} minimumTrackTintColor={DS.purple} maximumTrackTintColor={DS.toolBorder} thumbTintColor={dark ? '#fff' : DS.purple} />
           </View>
-          <Slider minimumValue={0} maximumValue={100} value={addedVol} onValueChange={setAddedVol} minimumTrackTintColor={DS.purple} maximumTrackTintColor={DS.toolBorder} thumbTintColor={dark ? '#fff' : DS.purple} />
-        </View>
-        <Pressable style={[styles.option, { backgroundColor: DS.purple }]} onPress={() => setActiveModal(null)}><Text style={{ color: 'white', fontWeight: '800' }}>Done - Mixer Save Ho Gaya ✓</Text></Pressable>
+          <Pressable style={[styles.option, { backgroundColor: DS.purple }]} onPress={() => setActiveModal(null)}><Text style={{ color: 'white', fontWeight: '800' }}>Done - Mixer Save Ho Gaya ✓</Text></Pressable>
+        </ScrollView>
+        <View style={styles.modalBottomSpacer} />
       </View></View></Modal>
     </SafeAreaView>
   );
@@ -347,17 +357,21 @@ const styles = StyleSheet.create({
   soundTxt: { color: 'white', fontSize: 11, fontWeight: '700' },
   longBadge: { position: 'absolute', top: 10, right: 10, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 10 },
   longBadgeTxt: { color: 'white', fontSize: 10, fontWeight: '800' },
-  infoCard: { marginHorizontal: 16, marginTop: 14, borderRadius: 16, padding: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  // ✅ FIX - Video Ready card - Neeche 16px gap, upar 14px - Ab chipkega nahi
+  infoCard: { marginHorizontal: 16, marginTop: 14, marginBottom: 16, borderRadius: 16, padding: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   infoTitle: { fontWeight: '800', fontSize: 14 },
   infoSub: { fontSize: 11, marginTop: 3, lineHeight: 16 },
   infoBadge: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
   infoBadgeTxt: { fontSize: 11, fontWeight: '800' },
-  toolsRow: { flexDirection: 'row', marginTop: 14, maxHeight: 70 },
+  // ✅ FIX - Tools wali row - Upar 16px gap ka alag Wrap - Chipka hua nahi dikhega
+  toolsWrap: { marginTop: 0, marginBottom: 8 },
+  toolsRow: { flexDirection: 'row', marginTop: 16, maxHeight: 70 },
   toolBtn: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 20, marginRight: 10, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1 },
   toolTxt: { fontSize: 12, fontWeight: '600' },
-  chapterBox: { marginHorizontal: 16, marginTop: 10, padding: 12, borderRadius: 10 },
-  modalWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  modal: { padding: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
+  chapterBox: { marginHorizontal: 16, marginTop: 16, padding: 12, borderRadius: 10 },
+  modalWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', paddingBottom: 56 },
+  modal: { padding: 20, paddingBottom: 16, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
+  modalBottomSpacer: { height: 20 },
   modalTitle: { fontWeight: '800', fontSize: 16, marginBottom: 12 },
   option: { padding: 14, borderRadius: 12, marginTop: 8, alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', borderWidth: 1 },
   closeBtn: { padding: 14, alignItems: 'center', marginTop: 10 },

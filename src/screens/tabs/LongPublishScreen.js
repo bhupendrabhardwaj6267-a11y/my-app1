@@ -1,6 +1,7 @@
-// src/screens/main/LongPublishScreen.js - FIXED - Account + Thumbnail
+// src/screens/main/LongPublishScreen.js - FIXED - Account + Thumbnail + Bottom Icon Fix + Scroll Fix
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet, Dimensions, ScrollView, Switch, Image, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -29,7 +30,6 @@ const unwrapUser = (u) => {
   return u;
 };
 
-// FIX - ACCOUNT - Saari keys check karo, jo asli username wala hai wahi lo, khali/dummy wala skip karo
 const getCurrentUser = async () => {
   const keys = ['nexo_user', 'user', 'currentUser', 'loggedUser', 'nexoUser', 'current_user', 'authUser', 'profile'];
   let fallback = null;
@@ -42,7 +42,6 @@ const getCurrentUser = async () => {
       if (!u || (!u.username && !u.handle && !u.fullName && !u.name)) continue;
       const un = String(u.username || u.handle || '').replace('@','').trim().toLowerCase();
       const nm = String(u.fullName || u.name || '').trim().toLowerCase();
-      // Dummy / screen naam wala skip karo, par agar aur koi nahi mila to fallback me rakho
       if (SCREEN.includes(un) || nm === 'nexo user' || nm === 'nexo.user') { if (!fallback) fallback = u; continue; }
       return u;
     } catch {}
@@ -65,7 +64,6 @@ const cleanName = (v, fallbackUsername) => {
   }
   return fallbackUsername || '';
 };
-// FIX - THUMBNAIL - Backend > Selected > Video, khali kabhi nahi
 const pickThumb = (backendPost, selectedCover, videoUri) => {
   const b = backendPost || {};
   return b.thumbnailUrl || b.thumbnail || b.cover || b.coverImage || b.image || b.poster || selectedCover || videoUri || '';
@@ -116,7 +114,6 @@ export default function LongPublishScreen({ route, navigation }) {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [savedPost, setSavedPost] = useState(null);
-  // FIX - ACCOUNT PREVIEW - Upload se pehle hi dikhega kis account se ja raha hai
   const [accountName, setAccountName] = useState(extra.name || extra.fullName || '');
   const [accountUsername, setAccountUsername] = useState(extra.username || extra.handle || '');
   const [accountPhoto, setAccountPhoto] = useState(extra.photo || extra.avatar || '');
@@ -125,6 +122,36 @@ export default function LongPublishScreen({ route, navigation }) {
   const isPausedRef = useRef(false);
   const isUploadingRef = useRef(false);
   const autoStartRef = useRef(false);
+
+  // ✅ FIX - Bottom 5 Icon - Last Page - Fix jagah pe - Navigate Fix
+  const goBottom = (name) => {
+    try {
+      if (name === 'Upload') { navigation.navigate('Upload'); return; }
+      if (name === 'Profile') { navigation.navigate('Profile', savedPost ? { newPost: savedPost, refresh: Date.now() } : { refresh: Date.now() }); return; }
+      if (name === 'Home') { navigation.navigate('Home', { refresh: Date.now() }); return; }
+      navigation.navigate(name);
+    } catch (e) { Alert.alert('Navigation', name + ' screen App.js me check karo'); }
+  };
+  const BottomNav = ({ active }) => (
+    <View style={[styles.bottomTabs, { borderTopColor: DS.border, backgroundColor: DS.bg }]}>
+      <Pressable onPress={() => goBottom('Home')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Home' ? 'home' : 'home-outline'} size={26} color={active === 'Home' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Shorts')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Shorts' ? 'play-circle' : 'play-circle-outline'} size={26} color={active === 'Shorts' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Upload')} hitSlop={12} style={[styles.tabPlus, { backgroundColor: DS.purple }]}>
+        <Ionicons name="add" size={28} color="#fff" />
+      </Pressable>
+      <Pressable onPress={() => goBottom('ChatScreen')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'ChatScreen' ? 'chatbubble' : 'chatbubble-outline'} size={24} color={active === 'ChatScreen' ? DS.purple : DS.sub} />
+      </Pressable>
+      <Pressable onPress={() => goBottom('Profile')} hitSlop={12} style={styles.bottomIconBtn}>
+        <Ionicons name={active === 'Profile' ? 'person' : 'person-outline'} size={24} color={active === 'Profile' ? DS.purple : DS.sub} />
+      </Pressable>
+    </View>
+  );
+
   const togglePause = () => {
     const next = !isPausedRef.current;
     isPausedRef.current = next;
@@ -156,7 +183,6 @@ export default function LongPublishScreen({ route, navigation }) {
     (async () => { const d = await waitForDuration(8000); if (alive && d > 0) setDurationSafe(d); })();
     return () => { alive = false; };
   }, [player, routeDuration]);
-  // FIX - Screen khulte hi account load karo, taaki naam pehle se dikhe
   useEffect(() => {
     (async () => {
       try {
@@ -221,7 +247,6 @@ export default function LongPublishScreen({ route, navigation }) {
       const loginName = cleanName(rawU.fullName || rawU.displayName || rawU.name || rawU.authorName, '');
       const name = routeName || loginName || accountName || username || '';
       const photo = rawU.photo || rawU.avatarUrl || rawU.avatar || extra.photo || extra.avatar || accountPhoto || '';
-      // Account preview bhi update kar do
       if (username) setAccountUsername(username);
       if (name) setAccountName(name);
       if (photo) setAccountPhoto(photo);
@@ -245,7 +270,6 @@ export default function LongPublishScreen({ route, navigation }) {
       setIsUploading(false);
       isUploadingRef.current = false;
       const videoUrl = backendPost?.videoUrl || backendPost?.video || backendPost?.videoUri || videoUri;
-      // FIX - THUMBNAIL - Backend wala pehle, nahi to selectedCover, nahi to video
       const thumbUrl = pickThumb(backendPost, selectedCover, videoUri);
       const backendName = cleanName(backendPost?.name || backendPost?.fullName, '');
       const backendUsername = cleanUsername(backendPost?.username || backendPost?.handle);
@@ -313,124 +337,130 @@ export default function LongPublishScreen({ route, navigation }) {
   const handleDone = () => { navigation.navigate('Profile', { newPost: savedPost, refresh: Date.now() }); };
   const handleGoHome = () => { navigation.navigate('Home', { refresh: Date.now() }); };
   return (
-    <ScrollView style={[styles.container, { backgroundColor: DS.bg }]} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={[styles.backBtn, { backgroundColor: DS.card2 }]}><Ionicons name="arrow-back" size={22} color={DS.text} /></Pressable>
-        <Text style={[styles.headerTitle, { color: DS.text }]}>Publishing Video</Text>
-        <View style={{ width: 36 }} />
-      </View>
-      {/* FIX - ACCOUNT ROW - Kis account se post ho raha hai, yahi dikhega */}
-      <View style={[styles.accountRow, { backgroundColor: DS.card, borderColor: DS.border }]}>
-        {accountPhoto ? <Image source={{ uri: accountPhoto }} style={styles.accountAvatar} /> : <View style={[styles.accountAvatar, { backgroundColor: DS.purple, alignItems: 'center', justifyContent: 'center' }]}><Text style={{ color: '#fff', fontWeight: '800' }}>{String(accountName || accountUsername || 'U').slice(0,1).toUpperCase()}</Text></View>}
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.accountName, { color: DS.text }]}>{accountName || accountUsername || 'Login nahi mila'}</Text>
-          <Text style={[styles.accountHandle, { color: DS.sub }]}>@{accountUsername || 'user'} • Is account se post hoga</Text>
+    <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
+      {/* ✅ FIX - Scrolling Better - ScrollView flex:1 + neeche 40px gap - Koi bhi function cut nahi hoga */}
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <View style={styles.header}>
+          <Pressable onPress={() => navigation.goBack()} style={[styles.backBtn, { backgroundColor: DS.card2 }]}><Ionicons name="arrow-back" size={22} color={DS.text} /></Pressable>
+          <Text style={[styles.headerTitle, { color: DS.text }]}>Publishing Video</Text>
+          <View style={{ width: 36 }} />
         </View>
-        <View style={[styles.accountBadge, { backgroundColor: DS.purple }]}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '800' }}>YOU</Text></View>
-      </View>
-      <View style={[styles.videoBox, { backgroundColor: DS.thumbBg }]}>
-        {selectedCover ? (<Image source={{ uri: selectedCover }} style={styles.video} resizeMode="cover" />) : (<VideoView player={player} style={styles.video} contentFit="cover" allowsFullscreen={false} />)}
-        <View style={styles.durationBadge}><Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{Math.floor((duration||0)/60)}:{String(Math.floor((duration||0)%60)).padStart(2,'0')} • {quality}</Text></View>
-        <View style={[styles.qualityBadge, { backgroundColor: DS.purpleLight }]}><Text style={{ color: 'white', fontSize: 9, fontWeight: '800' }}>{quality}</Text></View>
-        {/* FIX - Thumbnail laga hua hai ya nahi, yahi dikhega */}
-        <View style={[styles.thumbBadge, { backgroundColor: selectedCover ? '#22C55E' : '#FF3B30' }]}><Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>{selectedCover ? 'THUMBNAIL ✓' : 'NO THUMBNAIL'}</Text></View>
-      </View>
-      <Text style={[styles.title, { color: DS.text }]}>{title || 'Untitled Video'}</Text>
-      <Text style={[styles.subTitle, { color: DS.sub }]}>{tags || '#longvideo'} • {category || 'Entertainment'} • {chapters?.length||0} Chapters</Text>
-      <Text style={[styles.sectionTitle, { color: DS.text }]}>Select Quality</Text>
-      <View style={styles.qualityRow}>
-        {['360p','720p','1080p','4K'].map(q => (
-          <Pressable key={q} style={[styles.qualityBtn, { backgroundColor: DS.card, borderColor: DS.border }, quality===q && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => !isUploading && setQuality(q)}>
-            <Text style={[styles.qualityTxt, { color: DS.text }, quality===q && { color: 'white' }]}>{q}</Text>
-            <Text style={[styles.qualitySize, { color: DS.sub }, quality===q && { color: 'white' }]}>{(qualities[q].size).toFixed(0)} MB</Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={[styles.sizeBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
-        <Text style={[styles.sizeTitle, { color: DS.text }]}>Size Calculator - {quality}</Text>
-        <View style={[styles.sizeRow, { borderBottomColor: DS.rowBorder }]}><Text style={[styles.sizeLabel, { color: DS.sub }]}>1 Sec</Text><Text style={[styles.sizeVal, { color: DS.text }]}>{(qualities[quality].bitrate/8).toFixed(2)} MB</Text></View>
-        <View style={[styles.sizeRow, { borderBottomColor: DS.rowBorder }]}><Text style={[styles.sizeLabel, { color: DS.sub }]}>1 Min</Text><Text style={[styles.sizeVal, { color: DS.text }]}>{(qualities[quality].bitrate*60/8).toFixed(0)} MB</Text></View>
-        <View style={[styles.sizeRow, { borderBottomColor: DS.rowBorder }]}><Text style={[styles.sizeLabel, { color: DS.sub }]}>1 Hour</Text><Text style={[styles.sizeVal, { color: DS.text }]}>{(qualities[quality].bitrate*3600/8/1024).toFixed(2)} GB</Text></View>
-        <View style={[styles.sizeRow, { borderBottomWidth: 0 }]}><Text style={[styles.sizeLabel, { color: DS.purpleLight, fontWeight: '800' }]}>Your Video ({Math.floor(duration||0)}s)</Text><Text style={[styles.sizeVal, { color: DS.purpleLight, fontWeight: '800' }]}>{finalSize.toFixed(1)} MB {isCompressed ? '(Compressed)' : ''}</Text></View>
-      </View>
-      <Text style={[styles.sectionTitle, { color: DS.text }]}>Advanced Upload</Text>
-      <View style={[styles.featureBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
-        {[
-          { label: 'Smart Compress (55% Smaller)', sub: 'Quality same, size half', val: isCompressed, set: setIsCompressed },
-          { label: 'Resume Upload', sub: 'Net cut ho to wahi se start', val: isResume, set: setIsResume },
-          { label: 'Background Upload', sub: 'App band karne pe bhi chale', val: isBackground, set: setIsBackground },
-          { label: 'AI Auto Chapters', sub: 'Video sunke khud chapter banaye', val: isAIChapters, set: setIsAIChapters },
-          { label: 'AI Subtitles (Hindi/English)', sub: 'Auto subtitles generate', val: isSubtitles, set: setIsSubtitles },
-          { label: 'Premiere Mode', sub: 'Live jaise release ho', val: isPremiere, set: setIsPremiere },
-        ].map((f,i) => (
-          <View key={i} style={[styles.featureRow, { borderBottomColor: DS.rowBorder, borderBottomWidth: i === 5 ? 0 : 1 }]}>
-            <View style={{ flex: 1, paddingRight: 10 }}><Text style={[styles.featureLabel, { color: DS.text }]}>{f.label}</Text><Text style={[styles.featureSub, { color: DS.sub }]}>{f.sub}</Text></View>
-            <View style={{ alignItems: 'center' }}>
-              <Switch value={f.val} onValueChange={f.set} trackColor={{ false: DS.switchOff, true: DS.switchOn }} thumbColor={DS.switchThumb} ios_backgroundColor={DS.switchOff} />
-              <Text style={{ color: f.val ? DS.switchOn : DS.sub, fontSize: 10, fontWeight: '800', marginTop: 2 }}>{f.val ? 'ON' : 'OFF'}</Text>
-            </View>
+        <View style={[styles.accountRow, { backgroundColor: DS.card, borderColor: DS.border }]}>
+          {accountPhoto ? <Image source={{ uri: accountPhoto }} style={styles.accountAvatar} /> : <View style={[styles.accountAvatar, { backgroundColor: DS.purple, alignItems: 'center', justifyContent: 'center' }]}><Text style={{ color: '#fff', fontWeight: '800' }}>{String(accountName || accountUsername || 'U').slice(0,1).toUpperCase()}</Text></View>}
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.accountName, { color: DS.text }]}>{accountName || accountUsername || 'Login nahi mila'}</Text>
+            <Text style={[styles.accountHandle, { color: DS.sub }]}>@{accountUsername || 'user'} • Is account se post hoga</Text>
           </View>
-        ))}
-      </View>
-      {!isDone ? (
-        <>
-          <View style={styles.progressWrap}>
-            <View style={[styles.progressBg, { backgroundColor: DS.progressBg }]}><View style={[styles.progressFill, { backgroundColor: DS.purple, width: `${progress}%` }]} /></View>
-            <Text style={[styles.percent, { color: DS.text }]}>{Math.floor(progress)}%</Text>
-          </View>
-          <View style={styles.uploadInfo}>
-            <View style={styles.uploadItem}><Ionicons name="flash" size={13} color={DS.purpleLight} /><Text style={[styles.uploadTxt, { color: DS.purpleLight }]}>{uploadSpeed} MB/s</Text></View>
-            <View style={styles.uploadItem}><Ionicons name="time-outline" size={13} color={DS.purpleLight} /><Text style={[styles.uploadTxt, { color: DS.purpleLight }]}>{Math.ceil(timeLeft)}s left</Text></View>
-            <View style={styles.uploadItem}><Ionicons name="cube-outline" size={13} color={DS.purpleLight} /><Text style={[styles.uploadTxt, { color: DS.purpleLight }]}>{(finalSize*progress/100).toFixed(1)} / {finalSize.toFixed(1)} MB</Text></View>
-          </View>
-          {uploadError ? (
-            <View style={{ backgroundColor: '#FF3B30', padding: 12, borderRadius: 12, marginTop: 12 }}>
-              <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{uploadError}</Text>
-              <Pressable onPress={handleRetry} style={{ backgroundColor: '#fff', padding: 10, borderRadius: 10, marginTop: 8, alignItems: 'center' }}><Text style={{ color: '#111', fontWeight: '800' }}>Retry Upload</Text></Pressable>
-            </View>
-          ) : null}
-          <View style={[styles.stepsBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
-            {steps.map((s,i) => (
-              <View key={i} style={[styles.stepRow, { borderBottomColor: DS.rowBorder }]}>
-                <View style={[styles.stepIcon, { backgroundColor: DS.stepIconBg }, i<step && { backgroundColor: DS.green }, i===step && { backgroundColor: DS.purpleLight }]}><Ionicons name={i<step ? 'checkmark' : s.icon} size={18} color="white" /></View>
-                <View style={{ flex: 1 }}><Text style={[styles.stepLabel, { color: DS.sub }, i===step && { color: DS.text }]}>{s.label}</Text><Text style={[styles.stepSub, { color: DS.sub2 }]}>{s.sub}</Text></View>
-                {i===step && <Text style={{ color: DS.purpleLight, fontSize: 11, fontWeight: '700' }}>{isPaused ? 'Paused' : 'Processing'}</Text>}
-                {i<step && <Text style={{ color: DS.green, fontSize: 11, fontWeight: '700' }}>Done</Text>}
+          <View style={[styles.accountBadge, { backgroundColor: DS.purple }]}><Text style={{ color: '#fff', fontSize: 10, fontWeight: '800' }}>YOU</Text></View>
+        </View>
+        <View style={[styles.videoBox, { backgroundColor: DS.thumbBg }]}>
+          {selectedCover ? (<Image source={{ uri: selectedCover }} style={styles.video} resizeMode="cover" />) : (<VideoView player={player} style={styles.video} contentFit="cover" allowsFullscreen={false} />)}
+          <View style={styles.durationBadge}><Text style={{ color: 'white', fontSize: 10, fontWeight: '700' }}>{Math.floor((duration||0)/60)}:{String(Math.floor((duration||0)%60)).padStart(2,'0')} • {quality}</Text></View>
+          <View style={[styles.qualityBadge, { backgroundColor: DS.purpleLight }]}><Text style={{ color: 'white', fontSize: 9, fontWeight: '800' }}>{quality}</Text></View>
+          <View style={[styles.thumbBadge, { backgroundColor: selectedCover ? '#22C55E' : '#FF3B30' }]}><Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>{selectedCover ? 'THUMBNAIL ✓' : 'NO THUMBNAIL'}</Text></View>
+        </View>
+        <Text style={[styles.title, { color: DS.text }]}>{title || 'Untitled Video'}</Text>
+        <Text style={[styles.subTitle, { color: DS.sub }]}>{tags || '#longvideo'} • {category || 'Entertainment'} • {chapters?.length||0} Chapters</Text>
+        <Text style={[styles.sectionTitle, { color: DS.text }]}>Select Quality</Text>
+        <View style={styles.qualityRow}>
+          {['360p','720p','1080p','4K'].map(q => (
+            <Pressable key={q} style={[styles.qualityBtn, { backgroundColor: DS.card, borderColor: DS.border }, quality===q && { backgroundColor: DS.purple, borderColor: DS.purple }]} onPress={() => !isUploading && setQuality(q)}>
+              <Text style={[styles.qualityTxt, { color: DS.text }, quality===q && { color: 'white' }]}>{q}</Text>
+              <Text style={[styles.qualitySize, { color: DS.sub }, quality===q && { color: 'white' }]}>{(qualities[q].size).toFixed(0)} MB</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={[styles.sizeBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
+          <Text style={[styles.sizeTitle, { color: DS.text }]}>Size Calculator - {quality}</Text>
+          <View style={[styles.sizeRow, { borderBottomColor: DS.rowBorder }]}><Text style={[styles.sizeLabel, { color: DS.sub }]}>1 Sec</Text><Text style={[styles.sizeVal, { color: DS.text }]}>{(qualities[quality].bitrate/8).toFixed(2)} MB</Text></View>
+          <View style={[styles.sizeRow, { borderBottomColor: DS.rowBorder }]}><Text style={[styles.sizeLabel, { color: DS.sub }]}>1 Min</Text><Text style={[styles.sizeVal, { color: DS.text }]}>{(qualities[quality].bitrate*60/8).toFixed(0)} MB</Text></View>
+          <View style={[styles.sizeRow, { borderBottomColor: DS.rowBorder }]}><Text style={[styles.sizeLabel, { color: DS.sub }]}>1 Hour</Text><Text style={[styles.sizeVal, { color: DS.text }]}>{(qualities[quality].bitrate*3600/8/1024).toFixed(2)} GB</Text></View>
+          <View style={[styles.sizeRow, { borderBottomWidth: 0 }]}><Text style={[styles.sizeLabel, { color: DS.purpleLight, fontWeight: '800' }]}>Your Video ({Math.floor(duration||0)}s)</Text><Text style={[styles.sizeVal, { color: DS.purpleLight, fontWeight: '800' }]}>{finalSize.toFixed(1)} MB {isCompressed ? '(Compressed)' : ''}</Text></View>
+        </View>
+        <Text style={[styles.sectionTitle, { color: DS.text }]}>Advanced Upload</Text>
+        <View style={[styles.featureBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
+          {[
+            { label: 'Smart Compress (55% Smaller)', sub: 'Quality same, size half', val: isCompressed, set: setIsCompressed },
+            { label: 'Resume Upload', sub: 'Net cut ho to wahi se start', val: isResume, set: setIsResume },
+            { label: 'Background Upload', sub: 'App band karne pe bhi chale', val: isBackground, set: setIsBackground },
+            { label: 'AI Auto Chapters', sub: 'Video sunke khud chapter banaye', val: isAIChapters, set: setIsAIChapters },
+            { label: 'AI Subtitles (Hindi/English)', sub: 'Auto subtitles generate', val: isSubtitles, set: setIsSubtitles },
+            { label: 'Premiere Mode', sub: 'Live jaise release ho', val: isPremiere, set: setIsPremiere },
+          ].map((f,i) => (
+            <View key={i} style={[styles.featureRow, { borderBottomColor: DS.rowBorder, borderBottomWidth: i === 5 ? 0 : 1 }]}>
+              <View style={{ flex: 1, paddingRight: 10 }}><Text style={[styles.featureLabel, { color: DS.text }]}>{f.label}</Text><Text style={[styles.featureSub, { color: DS.sub }]}>{f.sub}</Text></View>
+              <View style={{ alignItems: 'center' }}>
+                <Switch value={f.val} onValueChange={f.set} trackColor={{ false: DS.switchOff, true: DS.switchOn }} thumbColor={DS.switchThumb} ios_backgroundColor={DS.switchOff} />
+                <Text style={{ color: f.val ? DS.switchOn : DS.sub, fontSize: 10, fontWeight: '800', marginTop: 2 }}>{f.val ? 'ON' : 'OFF'}</Text>
               </View>
-            ))}
-          </View>
-          <View style={styles.btnRow}>
-            {!isUploading ? (
-              <Pressable style={[styles.pauseBtn, { backgroundColor: DS.purple }]} onPress={startRealUpload}><Ionicons name="cloud-upload-outline" size={16} color="white" /><Text style={{ color: 'white', fontWeight: '700' }}>Upload Video</Text></Pressable>
-            ) : (
-              <Pressable style={[styles.pauseBtn, { backgroundColor: DS.purple }]} onPress={togglePause}><Ionicons name={isPaused ? 'play' : 'pause'} size={16} color="white" /><Text style={{ color: 'white', fontWeight: '700' }}>{isPaused ? 'Resume' : 'Pause'}</Text></Pressable>
-            )}
-            <Pressable style={[styles.cancelBtn, { backgroundColor: DS.btnBg, borderColor: DS.red }]} onPress={handleCancel}><Ionicons name="close-circle-outline" size={16} color={DS.red} /><Text style={{ color: DS.red, fontWeight: '700' }}>Cancel Upload</Text></Pressable>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 10 }}><Ionicons name="cloud-upload-outline" size={12} color={DS.sub} /><Text style={{ color: DS.sub, fontSize: 11, textAlign: 'center' }}>Backend Upload ON • Real API pe ja raha hai</Text></View>
-        </>
-      ) : (
-        <View style={styles.successBox}>
-          <View style={[styles.successCircle, { backgroundColor: DS.green }]}><Ionicons name="checkmark" size={40} color="white" /></View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }}><Text style={[styles.successTitle, { color: DS.text }]}>Video Published!</Text><View style={[styles.partyBadge, { backgroundColor: DS.purple }]}><Ionicons name="trophy" size={16} color="white" /></View></View>
-          <Text style={[styles.successSub, { color: DS.sub }]}>{quality} • {finalSize.toFixed(1)} MB • {isAIChapters ? 'AI Chapters Added • ' : ''}{isSubtitles ? 'Subtitles Added' : ''}</Text>
-          <View style={styles.statsRow}>
-            <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Views</Text></View>
-            <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Likes</Text></View>
-            <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Comments</Text></View>
-          </View>
-          <Pressable style={[styles.doneBtn, { backgroundColor: DS.purple }]} onPress={handleDone}><Ionicons name="person-outline" size={16} color="white" /><Text style={styles.doneBtnTxt}>View on Profile</Text></Pressable>
-          <Pressable style={[styles.shareBtn, { backgroundColor: DS.btnBg, borderColor: DS.btnBorder }]} onPress={handleGoHome}><Ionicons name="home-outline" size={16} color={DS.text} /><Text style={{ color: DS.text, fontWeight: '700' }}>Go to Home</Text></Pressable>
-          <Pressable style={[styles.shareBtn, { backgroundColor: DS.btnBg, borderColor: DS.btnBorder }]}><Ionicons name="share-social-outline" size={16} color={DS.text} /><Text style={{ color: DS.text, fontWeight: '700' }}>Share Video</Text></Pressable>
+            </View>
+          ))}
         </View>
-      )}
-      <View style={{ height: 30 }} />
-    </ScrollView>
+        {!isDone ? (
+          <>
+            <View style={styles.progressWrap}>
+              <View style={[styles.progressBg, { backgroundColor: DS.progressBg }]}><View style={[styles.progressFill, { backgroundColor: DS.purple, width: `${progress}%` }]} /></View>
+              <Text style={[styles.percent, { color: DS.text }]}>{Math.floor(progress)}%</Text>
+            </View>
+            <View style={styles.uploadInfo}>
+              <View style={styles.uploadItem}><Ionicons name="flash" size={13} color={DS.purpleLight} /><Text style={[styles.uploadTxt, { color: DS.purpleLight }]}>{uploadSpeed} MB/s</Text></View>
+              <View style={styles.uploadItem}><Ionicons name="time-outline" size={13} color={DS.purpleLight} /><Text style={[styles.uploadTxt, { color: DS.purpleLight }]}>{Math.ceil(timeLeft)}s left</Text></View>
+              <View style={styles.uploadItem}><Ionicons name="cube-outline" size={13} color={DS.purpleLight} /><Text style={[styles.uploadTxt, { color: DS.purpleLight }]}>{(finalSize*progress/100).toFixed(1)} / {finalSize.toFixed(1)} MB</Text></View>
+            </View>
+            {uploadError ? (
+              <View style={{ backgroundColor: '#FF3B30', padding: 12, borderRadius: 12, marginTop: 12 }}>
+                <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{uploadError}</Text>
+                <Pressable onPress={handleRetry} style={{ backgroundColor: '#fff', padding: 10, borderRadius: 10, marginTop: 8, alignItems: 'center' }}><Text style={{ color: '#111', fontWeight: '800' }}>Retry Upload</Text></Pressable>
+              </View>
+            ) : null}
+            <View style={[styles.stepsBox, { backgroundColor: DS.card, borderColor: DS.border }]}>
+              {steps.map((s,i) => (
+                <View key={i} style={[styles.stepRow, { borderBottomColor: DS.rowBorder }]}>
+                  <View style={[styles.stepIcon, { backgroundColor: DS.stepIconBg }, i<step && { backgroundColor: DS.green }, i===step && { backgroundColor: DS.purpleLight }]}><Ionicons name={i<step ? 'checkmark' : s.icon} size={18} color="white" /></View>
+                  <View style={{ flex: 1 }}><Text style={[styles.stepLabel, { color: DS.sub }, i===step && { color: DS.text }]}>{s.label}</Text><Text style={[styles.stepSub, { color: DS.sub2 }]}>{s.sub}</Text></View>
+                  {i===step && <Text style={{ color: DS.purpleLight, fontSize: 11, fontWeight: '700' }}>{isPaused ? 'Paused' : 'Processing'}</Text>}
+                  {i<step && <Text style={{ color: DS.green, fontSize: 11, fontWeight: '700' }}>Done</Text>}
+                </View>
+              ))}
+            </View>
+            {/* ✅ FIX - Upload Video / Cancel - Ab Bottom Icon se upar, Back button ke andar nahi */}
+            <View style={styles.btnRow}>
+              {!isUploading ? (
+                <Pressable style={[styles.pauseBtn, { backgroundColor: DS.purple }]} onPress={startRealUpload}><Ionicons name="cloud-upload-outline" size={16} color="white" /><Text style={{ color: 'white', fontWeight: '700' }}>Upload Video</Text></Pressable>
+              ) : (
+                <Pressable style={[styles.pauseBtn, { backgroundColor: DS.purple }]} onPress={togglePause}><Ionicons name={isPaused ? 'play' : 'pause'} size={16} color="white" /><Text style={{ color: 'white', fontWeight: '700' }}>{isPaused ? 'Resume' : 'Pause'}</Text></Pressable>
+              )}
+              <Pressable style={[styles.cancelBtn, { backgroundColor: DS.btnBg, borderColor: DS.red }]} onPress={handleCancel}><Ionicons name="close-circle-outline" size={16} color={DS.red} /><Text style={{ color: DS.red, fontWeight: '700' }}>Cancel Upload</Text></Pressable>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 10 }}><Ionicons name="cloud-upload-outline" size={12} color={DS.sub} /><Text style={{ color: DS.sub, fontSize: 11, textAlign: 'center' }}>Backend Upload ON • Real API pe ja raha hai</Text></View>
+          </>
+        ) : (
+          <View style={styles.successBox}>
+            <View style={[styles.successCircle, { backgroundColor: DS.green }]}><Ionicons name="checkmark" size={40} color="white" /></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }}><Text style={[styles.successTitle, { color: DS.text }]}>Video Published!</Text><View style={[styles.partyBadge, { backgroundColor: DS.purple }]}><Ionicons name="trophy" size={16} color="white" /></View></View>
+            <Text style={[styles.successSub, { color: DS.sub }]}>{quality} • {finalSize.toFixed(1)} MB • {isAIChapters ? 'AI Chapters Added • ' : ''}{isSubtitles ? 'Subtitles Added' : ''}</Text>
+            <View style={styles.statsRow}>
+              <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Views</Text></View>
+              <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Likes</Text></View>
+              <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Comments</Text></View>
+            </View>
+            {/* ✅ FIX - View on Profile / Go to Home / Share Video - Ab cut nahi honge, Bottom Icon se upar */}
+            <Pressable style={[styles.doneBtn, { backgroundColor: DS.purple }]} onPress={handleDone}><Ionicons name="person-outline" size={16} color="white" /><Text style={styles.doneBtnTxt}>View on Profile</Text></Pressable>
+            <Pressable style={[styles.shareBtn, { backgroundColor: DS.btnBg, borderColor: DS.btnBorder }]} onPress={handleGoHome}><Ionicons name="home-outline" size={16} color={DS.text} /><Text style={{ color: DS.text, fontWeight: '700' }}>Go to Home</Text></Pressable>
+            <Pressable style={[styles.shareBtn, { backgroundColor: DS.btnBg, borderColor: DS.btnBorder }]}><Ionicons name="share-social-outline" size={16} color={DS.text} /><Text style={{ color: DS.text, fontWeight: '700' }}>Share Video</Text></Pressable>
+          </View>
+        )}
+        <View style={{ height: 20 }} />
+      </ScrollView>
+      {/* ✅ FIX - Bottom Icon - Last Page - Fix jagah pe - Neeche chipka, udega nahi */}
+      <BottomNav active="Profile" />
+    </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
+  safe: { flex: 1 },
   container: { flex: 1, paddingHorizontal: 16 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, paddingTop: 50 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, paddingTop: 12 },
   backBtn: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
   headerTitle: { fontWeight: '800', fontSize: 16 },
   accountRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1, marginTop: 8 },
@@ -485,5 +515,9 @@ const styles = StyleSheet.create({
   statLabel: { fontSize: 11 },
   doneBtn: { padding: 14, borderRadius: 12, width: '100%', alignItems: 'center', marginTop: 20, flexDirection: 'row', justifyContent: 'center', gap: 6 },
   doneBtnTxt: { color: 'white', fontWeight: '800' },
-  shareBtn: { padding: 14, borderRadius: 12, width: '100%', alignItems: 'center', marginTop: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', gap: 6 }
+  shareBtn: { padding: 14, borderRadius: 12, width: '100%', alignItems: 'center', marginTop: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', gap: 6 },
+  // ✅ FIX - Bottom 5 Icon - Last Page - Fix jagah pe - Back button se 20px upar, udega nahi
+  bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
+  bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
+  tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

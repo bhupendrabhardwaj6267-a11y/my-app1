@@ -10,7 +10,6 @@ import { getProfile } from '../../ProfileStore';
 
 const { width } = Dimensions.get('window');
 
-// FIX - NAAM - ProfileStore se asli login wala naam lo, NotificationStore se nahi, Arjun fallback hata diya
 const getMe = () => {
   try {
     const p = getProfile?.() || {};
@@ -32,7 +31,6 @@ const getMyName = () => {
   return clean.split(/[._\s]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ') || 'User';
 };
 
-// ✅ MAIN FIX - Koi bhi value object ho ya string, hamesha string hi milega. Text me kabhi object nahi jayega.
 const toText = (v, fallback = '') => {
   if (v === null || v === undefined) return fallback;
   if (typeof v === 'string' || typeof v === 'number') return String(v);
@@ -44,12 +42,37 @@ const getLocationName = (loc) => {
   if (typeof loc === 'string') return loc;
   return String(loc.name || loc.sub || loc.title || '');
 };
-// ✅ FIX - Filter / Effect object aaye to uska naam nikal lo, object ko state me mat rakho
 const normalizeFilterEffect = (v, fallback) => {
   if (!v) return fallback;
   if (typeof v === 'string') return v;
   if (typeof v === 'object') return String(v.name || v.title || v.id || fallback);
   return fallback;
+};
+
+const normalizeSound = (src) => {
+  if (!src) return null;
+  if (typeof src === 'string') return { id: src, title: src, name: src, artist: '', url: '', uri: '', cover: '', source: '', needLoop: true, loopCount: 1, durationSec: 30, duration: '', videoDuration: 0 };
+  const url = src.url || src.uri || '';
+  return {
+    id: src.id || url || src.title || src.name || '',
+    title: toText(src.title || src.name, ''),
+    name: toText(src.name || src.title, ''),
+    artist: toText(src.artist, ''),
+    url, uri: url,
+    cover: src.cover || '',
+    source: src.source || '',
+    needLoop: src.needLoop ?? true,
+    loopCount: src.loopCount ?? (src.needLoop ? Math.ceil((src.videoDuration || 60) / (src.durationSec || 30)) : 1),
+    durationSec: src.durationSec || 30,
+    duration: src.duration || '',
+    videoDuration: src.videoDuration || 0,
+  };
+};
+const getSoundSyncKey = (s, oVol, aVol, oMute, aMute) => {
+  if (!s) return '';
+  const url = s.url || s.uri || '';
+  const id = s.id || s.title || s.name || url;
+  return `${id}|${url}|${oVol}|${aVol}|${oMute}|${aMute}`;
 };
 
 export default function UploadDetailsScreen({ route, navigation }) {
@@ -99,7 +122,6 @@ export default function UploadDetailsScreen({ route, navigation }) {
   const safeCover = customCover || autoThumb || savedCover || 'https://picsum.photos/seed/nexo1/400/600';
   const isVideo = safeVideoUri ? !safeVideoUri.match(/\.(jpg|jpeg|png|webp)$/i) : false;
   const locationName = getLocationName(selectedLocation);
-  // ✅ FIX - Render me hamesha string hi jayegi
   const filterText = toText(filter, 'normal');
   const effectText = toText(effect, 'none');
   const audienceText = toText(audience, 'Public');
@@ -111,9 +133,7 @@ export default function UploadDetailsScreen({ route, navigation }) {
   const getCleanSound = useCallback((s) => {
     const src = s || selectedSound;
     if (!src) return null;
-    if (typeof src === 'string') return { id: src, title: src, name: src, artist: '', url: '', uri: '', cover: '' };
-    const url = src.url || src.uri || '';
-    return { id: src.id, title: toText(src.title || src.name, ''), name: toText(src.name || src.title, ''), artist: toText(src.artist, ''), url, uri: url, cover: src.cover };
+    return normalizeSound(src);
   }, [selectedSound]);
 
   useEffect(() => {
@@ -146,9 +166,9 @@ export default function UploadDetailsScreen({ route, navigation }) {
 
   useEffect(() => {
     if (paramSound) {
-      const key = paramSound.id || paramSound.title || paramSound.url || paramSound.uri;
-      if (key && lastSyncedSoundId.current !== key) { lastSyncedSoundId.current = key; setSelectedSound(getCleanSound(paramSound)); }
-      else if (!key) setSelectedSound(getCleanSound(paramSound));
+      const key = getSoundSyncKey(paramSound, paramOriginalVol, paramAddedVol, paramOriginalMuted, paramAddedMuted);
+      if (key && lastSyncedSoundId.current !== key) { lastSyncedSoundId.current = key; setSelectedSound(normalizeSound(paramSound)); }
+      else if (!key) setSelectedSound(normalizeSound(paramSound));
     }
     if (paramOriginalVol !== undefined) setOriginalVol(paramOriginalVol);
     if (paramAddedVol !== undefined) setAddedVol(paramAddedVol);
@@ -163,7 +183,7 @@ export default function UploadDetailsScreen({ route, navigation }) {
       const m = Math.floor(sec / 60); const s = sec % 60;
       setDuration(`${m}:${s < 10 ? '0' + s : s}`);
     }
-  }, [paramSound, paramOriginalVol, paramAddedVol, paramOriginalMuted, paramAddedMuted, paramFilter, paramEffect, paramTexts, paramDurationSec, getCleanSound]);
+  }, [paramSound, paramOriginalVol, paramAddedVol, paramOriginalMuted, paramAddedMuted, paramFilter, paramEffect, paramTexts, paramDurationSec]);
 
   useFocusEffect(useCallback(() => {
     const p = route.params || {};
@@ -172,10 +192,10 @@ export default function UploadDetailsScreen({ route, navigation }) {
     if (p.thumbnail && !savedCover) setSavedCover(p.thumbnail);
     if (p.caption !== undefined && p.caption !== '' && p.caption !== caption) setCaption(p.caption);
     if (p.selectedSound) {
-      const key = p.selectedSound.id || p.selectedSound.title || p.selectedSound.url || p.selectedSound.uri;
+      const key = getSoundSyncKey(p.selectedSound, p.originalVol, p.addedVol, p.isOriginalMuted, p.isAddedMuted);
       if (key && lastSyncedSoundId.current !== key) {
         lastSyncedSoundId.current = key;
-        setSelectedSound({ id: p.selectedSound.id, title: toText(p.selectedSound.title || p.selectedSound.name, ''), name: toText(p.selectedSound.name || p.selectedSound.title, ''), artist: toText(p.selectedSound.artist, ''), url: p.selectedSound.url || p.selectedSound.uri, uri: p.selectedSound.uri || p.selectedSound.url, cover: p.selectedSound.cover });
+        setSelectedSound(normalizeSound(p.selectedSound));
       }
     }
     if (p.originalVol !== undefined) setOriginalVol(p.originalVol);
@@ -204,7 +224,6 @@ export default function UploadDetailsScreen({ route, navigation }) {
     }
     const cleanSound = getCleanSound();
     const postId = `video_${Date.now()}`;
-    // FIX - NAAM - Jis ID se upload ho raha hai uska naam + username Uploading ko bhejo, warna aage Arjun aa jayega
     const me = getMe();
     navigation.navigate('Uploading', {
       postId,
@@ -218,10 +237,15 @@ export default function UploadDetailsScreen({ route, navigation }) {
       taggedPeople,
       audience: audienceText, postTo: postToText, allowComments, allowDuet, durationSec,
       selectedSound: cleanSound,
+      addedSound: cleanSound,
       addedSoundUrl: cleanSound?.url || cleanSound?.uri || null,
+      addedSoundUri: cleanSound?.url || cleanSound?.uri || null,
+      addedSoundTitle: cleanSound?.title || cleanSound?.name || '',
+      addedSoundArtist: cleanSound?.artist || '',
+      needLoop: cleanSound?.needLoop ?? true,
+      loopCount: cleanSound?.loopCount ?? 1,
       originalVol, addedVol, isOriginalMuted, isAddedMuted,
       filter: filterText, effect: effectText, texts,
-      // YE 8 LINE HI ASLI FIX HAI - Inke bina Shorts ko naam pata hi nahi chalega
       name: me.name,
       fullName: me.fullName,
       displayName: me.name,
@@ -281,7 +305,8 @@ export default function UploadDetailsScreen({ route, navigation }) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+      {/* ✅ FIX - Scroll ke neeche 40px gap, Upload button Back button ke andar nahi jayega */}
+      <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.titleRow}>
           <Pressable onPress={handleBack} style={[styles.backCircle, { backgroundColor: DS.card2, borderColor: DS.border }]}>
             <Ionicons name="arrow-back" size={22} color={DS.text} />
@@ -317,8 +342,8 @@ export default function UploadDetailsScreen({ route, navigation }) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: DS.purpleSoft, borderWidth: 1, borderColor: DS.purple, borderRadius: 12, padding: 12, marginTop: 14 }}>
             <Ionicons name="musical-notes" size={18} color={DS.purple} />
             <View style={{ flex: 1 }}>
-              <Text style={{ color: DS.text, fontWeight: '700', fontSize: 13 }}>🎵 {toText(selectedSound.title || selectedSound.name, '')}</Text>
-              <Text style={{ color: DS.purple, fontSize: 11, marginTop: 2 }}>Original {isOriginalMuted ? 'Muted 🔇' : originalVol + '%'} • Added {isAddedMuted ? 'Muted 🔇' : addedVol + '%'} • Filter: {filterText} • Effect: {effectText}</Text>
+              <Text style={{ color: DS.text, fontWeight: '700', fontSize: 13 }}>{toText(selectedSound.title || selectedSound.name, '')}</Text>
+              <Text style={{ color: DS.purple, fontSize: 11, marginTop: 2 }}>Original {isOriginalMuted ? 'Muted' : originalVol + '%'} • Added {isAddedMuted ? 'Muted' : addedVol + '%'} • Filter: {filterText} • Effect: {effectText}</Text>
             </View>
             <Pressable onPress={() => { setSelectedSound(null); lastSyncedSoundId.current = null; setOriginalVol(100); setAddedVol(100); setIsOriginalMuted(false); setIsAddedMuted(false); }}>
               <Ionicons name="close-circle" size={20} color={DS.sub} />
@@ -361,11 +386,14 @@ export default function UploadDetailsScreen({ route, navigation }) {
         <Pressable style={[styles.dropBtn, { backgroundColor: DS.card2, borderColor: DS.border }]} onPress={() => setShowPostTo(true)}><Text style={[styles.dropText, { color: DS.text }]}>Post to: {postToText}</Text><Ionicons name="chevron-down" size={20} color={DS.text} /></Pressable>
         <Pressable style={[styles.dropBtn, { backgroundColor: DS.card2, borderColor: DS.border }]} onPress={() => setShowMore(true)}><Text style={[styles.dropText, { color: DS.text }]}>More Option</Text><Ionicons name="chevron-down" size={20} color={DS.text} /></Pressable>
 
+        {/* ✅ FIX 1 - Upload Post button - Ab 40px upar + neeche 20px spacer, Back button ke andar nahi jayega */}
         <Pressable style={[styles.uploadBtn, { backgroundColor: DS.purple, opacity: uploading ? 0.6 : 1 }]} onPress={handleUploadPress} disabled={uploading}>
           {uploading ? <ActivityIndicator color="#fff" /> : <Text style={styles.uploadText}>Upload Post</Text>}
         </Pressable>
+        <View style={{ height: 20 }} />
       </ScrollView>
 
+      {/* ✅ FIX 2 - Audience Modal - Close button - Neeche 56px + 20px spacer = Back button se 20px upar */}
       <Modal visible={showAudience} transparent animationType="slide" onRequestClose={() => setShowAudience(false)}>
         <View style={styles.modalBg}><View style={[styles.modalBox, { backgroundColor: DS.card }]}>
           <Text style={[styles.modalTitle, { color: DS.text }]}>Select Audience</Text>
@@ -373,9 +401,11 @@ export default function UploadDetailsScreen({ route, navigation }) {
             <Pressable key={item} style={[styles.option, { borderBottomColor: DS.border }]} onPress={() => { setAudience(item); setShowAudience(false) }}><Text style={[styles.optionText, { color: DS.text }]}>{item}</Text>{audienceText === item && <Ionicons name="checkmark" size={20} color={DS.purple} />}</Pressable>
           ))}
           <Pressable style={[styles.closeBtn, { backgroundColor: DS.card2 }]} onPress={() => setShowAudience(false)}><Text style={{ color: DS.text }}>Close</Text></Pressable>
+          <View style={styles.modalBottomSpacer} />
         </View></View>
       </Modal>
 
+      {/* ✅ FIX 3 - Post to Modal - Close button - Same 20px upar */}
       <Modal visible={showPostTo} transparent animationType="slide" onRequestClose={() => setShowPostTo(false)}>
         <View style={styles.modalBg}><View style={[styles.modalBox, { backgroundColor: DS.card }]}>
           <Text style={[styles.modalTitle, { color: DS.text }]}>Post to</Text>
@@ -383,9 +413,11 @@ export default function UploadDetailsScreen({ route, navigation }) {
             <Pressable key={item} style={[styles.option, { borderBottomColor: DS.border }]} onPress={() => { setPostTo(item); setShowPostTo(false) }}><Text style={[styles.optionText, { color: DS.text }]}>{item}</Text>{postToText === item && <Ionicons name="checkmark" size={20} color={DS.purple} />}</Pressable>
           ))}
           <Pressable style={[styles.closeBtn, { backgroundColor: DS.card2 }]} onPress={() => setShowPostTo(false)}><Text style={{ color: DS.text }}>Close</Text></Pressable>
+          <View style={styles.modalBottomSpacer} />
         </View></View>
       </Modal>
 
+      {/* ✅ FIX 4 - More Option Modal - Done button - Same 20px upar */}
       <Modal visible={showMore} transparent animationType="slide" onRequestClose={() => setShowMore(false)}>
         <View style={styles.modalBg}><View style={[styles.modalBox, { backgroundColor: DS.card }]}>
           <Text style={[styles.modalTitle, { color: DS.text }]}>More Options</Text>
@@ -409,6 +441,7 @@ export default function UploadDetailsScreen({ route, navigation }) {
           <View style={styles.switchRow}><Text style={[styles.optionText, { color: DS.text }]}>Allow Comments</Text><Switch value={allowComments} onValueChange={setAllowComments} thumbColor={allowComments ? DS.purple : DS.sub} trackColor={{ false: DS.card2, true: DS.purpleSoft }} /></View>
           <View style={styles.switchRow}><Text style={[styles.optionText, { color: DS.text }]}>Allow Duet</Text><Switch value={allowDuet} onValueChange={setAllowDuet} thumbColor={allowDuet ? DS.purple : DS.sub} trackColor={{ false: DS.card2, true: DS.purpleSoft }} /></View>
           <Pressable style={[styles.closeBtn, { backgroundColor: DS.card2 }]} onPress={() => setShowMore(false)}><Text style={{ color: DS.text }}>Done</Text></Pressable>
+          <View style={styles.modalBottomSpacer} />
         </View></View>
       </Modal>
     </SafeAreaView>
@@ -440,10 +473,13 @@ const styles = StyleSheet.create({
   postSettings: { fontWeight: '700', marginBottom: 14, fontSize: 14 },
   dropBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 15, borderRadius: 12, marginBottom: 12, borderWidth: 1 },
   dropText: { fontWeight: '600', fontSize: 14 },
-  uploadBtn: { paddingVertical: 16, borderRadius: 14, alignItems: 'center', marginTop: 30, marginBottom: 20 },
+  // ✅ FIX - Upload button 40px upar - marginTop 30 se 40, marginBottom 20 se 0 + spacer 20
+  uploadBtn: { paddingVertical: 16, borderRadius: 14, alignItems: 'center', marginTop: 40, marginBottom: 0 },
   uploadText: { color: 'white', fontWeight: '800', fontSize: 15 },
-  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  modalBox: { padding: 20, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  // ✅ FIX - Modal - Neeche 56px padding + 20px spacer = Back button se 20px upar Close / Done
+  modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', paddingBottom: 56 },
+  modalBox: { padding: 20, paddingBottom: 16, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  modalBottomSpacer: { height: 20 },
   modalTitle: { fontWeight: '800', fontSize: 16, marginBottom: 16 },
   option: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 15, borderBottomWidth: 0.5 },
   optionText: { fontSize: 14 },

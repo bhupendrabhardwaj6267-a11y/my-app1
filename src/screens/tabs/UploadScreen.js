@@ -41,13 +41,12 @@ export default function UploadScreen({ navigation, route }) {
     green: themeC?.green ?? '#34C759',
   };
 
+  // ✅ FIX - Text aur Poll hata diye - Sirf Short / Long / Media / Article
   const CATEGORIES = [
     { id: 'short', label: 'Short', icon: 'play-circle', desc: 'Vertical Video • Max 3 min', color: DS.purple },
     { id: 'long', label: 'Long', icon: 'videocam', desc: 'Horizontal Video • 200 min', color: DS.purple },
     { id: 'media', label: 'Media', icon: 'images', desc: 'Photo • 10 tak select', color: DS.purple },
     { id: 'article', label: 'Article', icon: 'document-text', desc: 'Lambi Kahani Likho', color: DS.purple },
-    { id: 'text', label: 'Text', icon: 'text', desc: 'Sirf Likho', color: DS.purple },
-    { id: 'poll', label: 'Poll', icon: 'bar-chart', desc: 'Vote Karwao', color: DS.purple },
   ];
 
   const [activeCat, setActiveCat] = useState(route?.params?.mode === 'highlight' ? 'media' : 'media');
@@ -73,7 +72,8 @@ export default function UploadScreen({ navigation, route }) {
   const [progress, setProgress] = useState(0);
 
   const currentCat = CATEGORIES.find(c => c.id === activeCat) || CATEGORIES[2];
-  const isText = activeCat === 'text' || activeCat === 'article';
+  // Article ka textContent sirf fallback ke liye, ArticleFlow se hi Article jayega
+  const isText = activeCat === 'article';
   const isVideoCat = activeCat === 'short' || activeCat === 'long';
   const isLongCat = activeCat === 'long';
 
@@ -104,8 +104,7 @@ export default function UploadScreen({ navigation, route }) {
     if (cat.id === 'long') { setActiveCat('long'); setSelected([]); setGallery([]); setStep('select'); setTimeout(() => pickLongVideo(), 100); return; }
     if (cat.id === 'media') { navigation.navigate('MediaPostFlow'); return; }
     if (cat.id === 'article') { try { navigation.navigate('ArticleFlow'); } catch (e) { Alert.alert('Navigation Error', 'App.js me ArticleFlow add karo'); } return; }
-    if (cat.id === 'text') { try { navigation.navigate('TextFlow'); } catch (e) { Alert.alert('Navigation Error', 'App.js me TextFlow add karo'); } return; }
-    if (cat.id === 'poll') { try { navigation.navigate('PollFlow'); } catch (e) { Alert.alert('Navigation Error', 'App.js me PollFlow add karo'); } return; }
+    // ✅ Text / Poll hata diye - yaha koi navigation nahi
     setActiveCat(cat.id); setSelected([]); setGallery([]); setStep('select');
   };
 
@@ -328,8 +327,8 @@ export default function UploadScreen({ navigation, route }) {
       {isText ? (
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}><Ionicons name={activeCat === 'article' ? 'document-text-outline' : 'chatbox-ellipses-outline'} size={20} color={DS.purple} /><Text style={[styles.sectionTitle, { color: DS.text, marginBottom: 0 }]}>{activeCat === 'article' ? 'Write Article' : 'Kya Soch Rahe Ho?'}</Text></View>
-            <TextInput placeholder={activeCat === 'article' ? 'Apni kahani likho...' : 'Kya soch rahe ho?...'} placeholderTextColor={DS.sub} style={[styles.input, { backgroundColor: DS.card2, borderColor: DS.border, color: DS.text, height: 160, textAlignVertical: 'top' }]} multiline value={textContent} onChangeText={setTextContent} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}><Ionicons name="document-text-outline" size={20} color={DS.purple} /><Text style={[styles.sectionTitle, { color: DS.text, marginBottom: 0 }]}>Write Article</Text></View>
+            <TextInput placeholder="Apni kahani likho..." placeholderTextColor={DS.sub} style={[styles.input, { backgroundColor: DS.card2, borderColor: DS.border, color: DS.text, height: 160, textAlignVertical: 'top' }]} multiline value={textContent} onChangeText={setTextContent} />
             <Text style={{ color: DS.sub, fontSize: 12, marginTop: 8, textAlign: 'right' }}>{textContent.length} characters</Text>
           </View>
           <Pressable onPress={handleNextFromSelect} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>Next - Continue</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable>
@@ -352,7 +351,6 @@ export default function UploadScreen({ navigation, route }) {
           {gallery.length > 0 && !isLongCat ? <Pressable onPress={handleNextFromSelect} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>Next - Edit Video</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable> : null}
         </ScrollView>
       ) : (
-        // FIX - Media ka purana Gallery yaha se hata diya, ab MediaPostFlow khulega
         <ScrollView contentContainerStyle={{ padding: 16 }}>
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, alignItems: 'center', paddingVertical: 28 }]}>
             <View style={[styles.bigIconCircle, { backgroundColor: DS.purpleSoft }]}><Ionicons name="images-outline" size={40} color={DS.purple} /></View>

@@ -19,8 +19,7 @@ const ACTIONS = [
 
 const getTime = () => { const now = new Date(); let h = now.getHours(); const m = now.getMinutes().toString().padStart(2, '0'); const ampm = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}:${m} ${ampm}`; };
 
-// ✅ FIX - ADD SOUND GAYAB - Sound kisi bhi naam se ho, sab utha ke aage bhejo
-// Pehle ye file sirf video bhejti thi, sound ka naam hi nahi leti thi, isliye receiver ko original sound bajta tha
+// ✅ FIX - Sound object ho ya string, dono uthao. selectedSound = {url, title} tha, pehle wala sirf string padhta tha
 const getSoundFields = (v) => {
   if (!v) return {};
   const pick = (...keys) => {
@@ -29,32 +28,86 @@ const getSoundFields = (v) => {
     }
     return undefined;
   };
-  const soundUrl = pick('soundUrl', 'audioUrl', 'musicUrl', 'addedSoundUrl', 'sound', 'audio', 'music', 'addedSound', 'selectedSoundUrl', 'sound_url', 'audio_url');
-  const soundName = pick('soundName', 'audioName', 'musicName', 'soundTitle', 'addedSoundName', 'songName', 'trackName');
+  // Object wala sound - sabse pehle isko dekho
+  const selObj = v.selectedSound || v.addedSound || null;
+  const selUrl = typeof selObj === 'object' ? (selObj.url || selObj.uri || '') : (typeof selObj === 'string' ? selObj : '');
+  const selTitle = typeof selObj === 'object' ? (selObj.title || selObj.name || '') : '';
+  const soundUrl = selUrl || pick('soundUrl', 'audioUrl', 'musicUrl', 'addedSoundUrl', 'addedSoundUri', 'soundUri', 'sound_url', 'audio_url');
+  // Agar sound string me hi url hai
+  const soundUrlFinal = typeof soundUrl === 'string' && soundUrl.startsWith('http') ? soundUrl : (typeof pick('sound', 'audio', 'music') === 'string' && pick('sound', 'audio', 'music').startsWith('http') ? pick('sound', 'audio', 'music') : soundUrl);
+  const soundName = selTitle || pick('soundName', 'audioName', 'musicName', 'soundTitle', 'addedSoundName', 'addedSoundTitle', 'songName', 'trackName');
   const soundId = pick('soundId', 'audioId', 'musicId', 'addedSoundId', 'songId');
   const useOriginalSound = pick('useOriginalSound', 'originalSound', 'isOriginalSound');
   const isMuted = pick('isMuted', 'muted', 'muteOriginal');
-  const volume = pick('soundVolume', 'audioVolume', 'musicVolume', 'volume');
+  const volume = pick('soundVolume', 'audioVolume', 'musicVolume', 'volume', 'addedVol');
   const soundStart = pick('soundStart', 'audioStart', 'musicStart', 'soundStartTime');
   const out = {};
-  if (soundUrl) { out.soundUrl = soundUrl; out.audioUrl = soundUrl; out.musicUrl = soundUrl; out.addedSound = soundUrl; out.sound = soundUrl; }
-  if (soundName) { out.soundName = soundName; out.audioName = soundName; out.musicName = soundName; }
+  if (soundUrlFinal) { out.soundUrl = soundUrlFinal; out.audioUrl = soundUrlFinal; out.musicUrl = soundUrlFinal; out.addedSoundUrl = soundUrlFinal; out.addedSoundUri = soundUrlFinal; out.selectedSoundUrl = soundUrlFinal; out.sound = soundUrlFinal; out.addedSound = selObj || soundUrlFinal; out.selectedSound = selObj || { url: soundUrlFinal, title: soundName || 'Added Sound' }; }
+  if (soundName) { out.soundName = soundName; out.audioName = soundName; out.musicName = soundName; out.addedSoundTitle = soundName; out.soundTitle = soundName; }
   if (soundId) { out.soundId = soundId; out.audioId = soundId; out.musicId = soundId; }
   if (useOriginalSound !== undefined) out.useOriginalSound = !!useOriginalSound;
   if (isMuted !== undefined) out.isMuted = !!isMuted;
   if (volume !== undefined) out.soundVolume = volume;
   if (soundStart !== undefined) out.soundStart = soundStart;
-  // Agar sound hai to original ko band karne ka flag bhi bhejo, warna dono bajenge
-  if (soundUrl) out.hasAddedSound = true;
+  if (soundUrlFinal) out.hasAddedSound = true;
+  // ✅ Added hai to Original mute ka flag bhi bhejo
+  const origMuted = pick('isOriginalMuted', 'originalMuted');
+  if (origMuted !== undefined) out.isOriginalMuted = !!origMuted;
+  else if (soundUrlFinal) out.isOriginalMuted = true;
+  const addedMuted = pick('isAddedMuted', 'addedMuted');
+  if (addedMuted !== undefined) out.isAddedMuted = !!addedMuted;
+  const origVol = pick('originalVol', 'originalVolume');
+  if (origVol !== undefined) out.originalVol = origVol;
+  else if (soundUrlFinal) out.originalVol = 0;
+  if (pick('addedVol', 'addedVolume') !== undefined) out.addedVol = pick('addedVol', 'addedVolume');
   return out;
+};
+
+// ✅ FIX - Shorts se aane wale DONO format ko ek jaisa banao - route.params wala + sharedVideo wala
+const normalizeVideo = (propVideo, routeParams) => {
+  const shared = routeParams?.sharedVideo || routeParams?.sharedPost || routeParams?.sendVideo || null;
+  const base = propVideo || shared || routeParams || null;
+  if (!base) return null;
+  // Dono ko mila do, sharedVideo ko priority do, baaki route.params se lo
+  const merged = { ...(routeParams || {}), ...(shared || {}), ...(propVideo || {}) };
+  // Agar propVideo / shared me hi sab hai to wahi, nahi to route.params ke post* wale naam se lo
+  return {
+    ...merged,
+    id: merged.id || merged.postId || '',
+    postId: merged.postId || merged.id || '',
+    title: merged.title || merged.caption || merged.postTitle || 'Short Video',
+    caption: merged.caption || merged.title || merged.postTitle || 'Short Video',
+    postTitle: merged.postTitle || merged.caption || merged.title || 'Short Video',
+    video: merged.video || merged.videoUrl || merged.videoUri || merged.postVideo || merged.postLink || '',
+    videoUrl: merged.videoUrl || merged.video || merged.videoUri || merged.postVideo || '',
+    cover: merged.cover || merged.image || merged.thumbnail || merged.postCover || '',
+    image: merged.image || merged.cover || merged.thumbnail || merged.postCover || '',
+    thumbnail: merged.thumbnail || merged.cover || merged.image || merged.postCover || '',
+    username: merged.username || merged.handle || merged.postOwner || merged.ownerName || merged.name || '',
+    handle: merged.handle || merged.username || merged.postOwner || '',
+    ownerName: merged.ownerName || merged.name || merged.username || merged.postOwner || '',
+    avatar: merged.avatar || merged.photo || merged.postOwnerAvatar || '',
+    photo: merged.photo || merged.avatar || merged.postOwnerAvatar || '',
+    // ✅ YEHI GAYAB HO GAYA THA - Likes / Comments / Views / Shares sab wapas
+    likes: merged.likes ?? merged.likeCount ?? merged.postLikes ?? 0,
+    likeCount: merged.likeCount ?? merged.likes ?? 0,
+    comments: merged.comments ?? merged.commentCount ?? merged.postComments ?? 0,
+    commentCount: merged.commentCount ?? merged.comments ?? 0,
+    shares: merged.shares ?? merged.sends ?? merged.postShares ?? 0,
+    sends: merged.sends ?? merged.shares ?? 0,
+    views: merged.views ?? merged.viewCount ?? merged.viewsCount ?? merged.totalViews ?? merged.postViews ?? 0,
+    viewCount: merged.viewCount ?? merged.views ?? 0,
+    duration: merged.duration || merged.durationSec || merged.time || '',
+    kind: merged.kind || merged.postType || merged.type || 'short',
+    postType: merged.postType || merged.kind || merged.type || 'short',
+  };
 };
 
 export default function SendShorts({ visibleVideo: propVideo, onClose, onSent, navigation: propNav }) {
   const navFromHook = useNavigation();
   const route = useRoute();
   const navigation = propNav || navFromHook;
-  const routeVideo = route?.params?.sharedVideo || route?.params?.sharedPost || route?.params?.sendVideo || null;
-  const visibleVideo = propVideo || routeVideo || route?.params || null;
+  const visibleVideo = useMemo(() => normalizeVideo(propVideo, route?.params), [propVideo, route?.params]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState([]);
   const [sending, setSending] = useState(false);
@@ -114,8 +167,6 @@ export default function SendShorts({ visibleVideo: propVideo, onClose, onSent, n
       const postLink = visibleVideo.video || visibleVideo.videoUrl || visibleVideo.postLink || `https://nexo.app/${isLong ? 'video' : 'shorts'}/${visibleVideo.id || ''}`;
       const postId = String(visibleVideo.id || visibleVideo.postId || Date.now().toString());
       const names = [];
-
-      // ✅ FIX - Sound fields yahan se uthao, warna aage jayega hi nahi
       const soundFields = getSoundFields(visibleVideo);
 
       const sharedVideo = {
@@ -126,12 +177,20 @@ export default function SendShorts({ visibleVideo: propVideo, onClose, onSent, n
         cover: visibleVideo.cover || visibleVideo.image || visibleVideo.thumbnail || visibleVideo.postCover || '',
         image: visibleVideo.cover || visibleVideo.image || visibleVideo.thumbnail || '',
         thumbnail: visibleVideo.cover || visibleVideo.image || visibleVideo.thumbnail || '',
-        views: visibleVideo.views || visibleVideo.viewCount || '',
+        // ✅ FIX - Views / Likes / Comments / Shares ab aage jayenge, pehle ye gayab ho jate the
+        views: visibleVideo.views ?? visibleVideo.viewCount ?? 0,
+        viewCount: visibleVideo.viewCount ?? visibleVideo.views ?? 0,
+        likes: visibleVideo.likes ?? visibleVideo.likeCount ?? 0,
+        likeCount: visibleVideo.likeCount ?? visibleVideo.likes ?? 0,
+        comments: visibleVideo.comments ?? visibleVideo.commentCount ?? 0,
+        commentCount: visibleVideo.commentCount ?? visibleVideo.comments ?? 0,
+        shares: visibleVideo.shares ?? visibleVideo.sends ?? 0,
+        sends: visibleVideo.sends ?? visibleVideo.shares ?? 0,
         duration: visibleVideo.duration || visibleVideo.time || '',
         username: visibleVideo.username || visibleVideo.postOwner || '',
-        ownerName: visibleVideo.username || '',
+        handle: visibleVideo.handle || visibleVideo.username || visibleVideo.postOwner || '',
+        ownerName: visibleVideo.ownerName || visibleVideo.username || '',
         avatar: visibleVideo.avatar || visibleVideo.postOwnerAvatar || '',
-        // ✅ FIX - Ab sound bhi sharedVideo me jayega
         ...soundFields,
       };
 
@@ -139,20 +198,18 @@ export default function SendShorts({ visibleVideo: propVideo, onClose, onSent, n
         const u = users.find(x => x.id === id);
         if (!u) continue;
         names.push(u.name);
-
         try { await shareVideo(postId, myUsername, u.username, { postTitle, postLink, sharedVideo }); } catch {}
-
         try {
           await sendChat({
             from: myUsername, to: u.username, toId: u.id,
             postId, postTitle, postLink,
             message: postLink, type: isLong ? 'shared-long' : 'shared-short',
             sharedVideo,
-            // ✅ FIX - Chat API ko bhi alag se sound bhejo, agar wo sharedVideo ke andar na padhe to
             ...soundFields,
+            // ✅ Chat me bhi counts bhejo
+            likes: sharedVideo.likes, comments: sharedVideo.comments, views: sharedVideo.views, shares: sharedVideo.shares,
           });
         } catch {}
-
         try {
           await sendNotification({
             type: 'sent', name: myUsername, username: myUsername,
@@ -177,7 +234,6 @@ export default function SendShorts({ visibleVideo: propVideo, onClose, onSent, n
           navigation.navigate('ChatDetail', {
             name: firstUser.name, username: firstUser.username, toUsername: firstUser.username,
             userId: firstUser.id, handle: firstUser.username, sharedVideo: sharedVideo,
-            // ✅ FIX - ChatDetail ko bhi direct sound de do
             ...soundFields,
           });
         }, 300);
@@ -258,8 +314,12 @@ export default function SendShorts({ visibleVideo: propVideo, onClose, onSent, n
       <View style={styles.header}>
         <Image source={{ uri: visibleVideo.cover || visibleVideo.image || visibleVideo.thumbnail }} style={styles.preview} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.previewUser}>{visibleVideo.username}</Text>
+          <Text style={styles.previewUser}>{visibleVideo.username || visibleVideo.ownerName || 'User'}</Text>
           <Text style={styles.previewCap} numberOfLines={1}>{visibleVideo.caption || visibleVideo.title}</Text>
+          {/* ✅ FIX - Views / Likes / Comments ab preview me bhi dikhenge, jaise pehle dikhte the */}
+          <Text style={styles.previewMeta} numberOfLines={1}>
+            {`${Number(visibleVideo.views || 0)} views • ${Number(visibleVideo.likes || 0)} likes • ${Number(visibleVideo.comments || 0)} comments`}
+          </Text>
         </View>
         <Pressable onPress={onClose} style={styles.closeBtn}>
           <Ionicons name="close" size={20} color="white" />
@@ -324,6 +384,7 @@ const styles = StyleSheet.create({
   preview: { width: 48, height: 48, borderRadius: 8 },
   previewUser: { color: 'white', fontWeight: '700', fontSize: 13 },
   previewCap: { color: '#888', fontSize: 12, marginTop: 2 },
+  previewMeta: { color: '#666', fontSize: 11, marginTop: 2 },
   closeBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#2A2A2A', justifyContent: 'center', alignItems: 'center' },
   searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1E1E1E', marginHorizontal: 16, borderRadius: 12, paddingHorizontal: 12, height: 42, gap: 8 },
   searchInput: { flex: 1, color: 'white', fontSize: 14 },

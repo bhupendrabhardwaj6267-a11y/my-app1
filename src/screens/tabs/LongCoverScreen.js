@@ -206,7 +206,6 @@ export default function LongCoverScreen({ route, navigation }) {
     { id: 99, label: 'Custom', time: 'custom' },
   ];
 
-  // ✅ FIX - THUMBNAIL - Kabhi khali na jaye - Custom > Selected > Mid > Start > Video
   const getSelectedCoverUri = () => {
     if (selectedCover === 99) return customCover || coverThumbs[0] || videoUri || '';
     if (selectedCover === 3) return coverThumbs[3] || coverThumbs[1] || coverThumbs[0] || videoUri || '';
@@ -232,7 +231,6 @@ export default function LongCoverScreen({ route, navigation }) {
       return;
     }
     console.log('COVER -> PUBLISH DURATION:', finalDuration);
-    // ✅ FIX - Thumbnail ko har naam se bhejo - taaki Publish wali file ko dhoondhna na pade
     const finalThumb = getSelectedCoverUri();
     if (!finalThumb) { Alert.alert('Thumbnail Missing', 'Ek cover select karo - Start / Mid / Custom me se koi ek'); return; }
     navigation.navigate('LongPublishScreen', {
@@ -245,7 +243,6 @@ export default function LongCoverScreen({ route, navigation }) {
       isOriginalMuted: params.isOriginalMuted || false, isAddedMuted: params.isAddedMuted || false,
       startTime, endTime: finalDuration, type: 'long', postTo: 'Long',
       visibility, audience, isScheduled, commentSetting, commentsEnabled: commentSetting !== 'off',
-      // ✅ FIX - NAAM - Aage Publish tak naam pahunchao, warna Arjun aa jayega
       username: params?.username || params?.from || '',
       name: params?.name || params?.fullName || '',
       userId: params?.userId || params?.id || '',
@@ -279,7 +276,8 @@ export default function LongCoverScreen({ route, navigation }) {
   const previewCoverUri = getSelectedCoverUri();
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: DS.bg }]} showsVerticalScrollIndicator={false}>
+    // ✅ FIX - Main Scroll me neeche 40px gap - Publish / Draft Back button ke andar nahi jayenge
+    <ScrollView style={[styles.container, { backgroundColor: DS.bg }]} contentContainerStyle={{ paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
         <Pressable onPress={()=>navigation.goBack()} style={[styles.backBtn, { backgroundColor: DS.iconBg }]}><Ionicons name="arrow-back" size={22} color={DS.text} /></Pressable>
         <Text style={[styles.headerTitle, { color: DS.text }]}>Long Video • Cover</Text>
@@ -416,16 +414,21 @@ export default function LongCoverScreen({ route, navigation }) {
         <View style={[styles.progress, { backgroundColor: dark ? '#333' : '#E5E5EA' }]}><View style={[styles.progressFill, { backgroundColor: DS.purple, width:'92%'}]} /></View>
       </View>
 
+      {/* ✅ FIX 1 - Publish Video - 20px upar + Scroll gap - Back button ke andar nahi jayega */}
       <Pressable style={[styles.publishBtn, { backgroundColor: DS.purple }]} onPress={onPublish}>
         <Text style={styles.publishBtnTxt}>Publish Video • {Math.floor((duration||0)/60)}:{String(Math.floor((duration||0)%60)).padStart(2,'0')}</Text>
       </Pressable>
+      {/* ✅ FIX 2 - Save as Draft - 20px upar - Back button ke andar nahi jayega */}
       <Pressable style={[styles.draftBtn, { backgroundColor: DS.card, borderColor: DS.border }]} onPress={onSaveDraft}>
         <Text style={{color: DS.text, fontWeight:'700'}}>Save as Draft</Text>
       </Pressable>
-      <View style={{height:40}} />
+      <View style={{height:20}} />
 
-      <Modal visible={showCategoryModal} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Select Category</Text>{categories.map(cat=><Pressable key={cat} style={[styles.modalOption, { backgroundColor: DS.optionBg }, category===cat && {backgroundColor: DS.purple}]} onPress={()=>{setCategory(cat); setShowCategoryModal(false);}}><Text style={{color: category===cat ? 'white' : DS.text}}>{cat}</Text></Pressable>)}<Pressable style={styles.closeBtn} onPress={()=>setShowCategoryModal(false)}><Text style={{color: DS.sub}}>Close</Text></Pressable></View></View></Modal>
-      <Modal visible={showThumbnailModal} transparent animationType="fade"><View style={[styles.modalWrap, {justifyContent:'center', padding:20}]}><View style={[styles.modal, { backgroundColor: DS.modalBg, borderRadius:20}]}><Text style={[styles.modalTitle, { color: DS.text }]}>AI Thumbnail Generator</Text><Text style={{color: DS.sub, fontSize:12, marginBottom:12}}>AI will generate 3 best thumbnails for your video</Text><Pressable style={[styles.modalOption, {backgroundColor: DS.purple}]} onPress={()=>{setSelectedCover(3); setShowCoverPreview(true); setShowThumbnailModal(false); Alert.alert('AI Thumbnail', '3 thumbnails generated!');}}><Text style={{color:'white', fontWeight:'700'}}>✨ Generate Thumbnails</Text></Pressable><Pressable style={[styles.modalOption, { backgroundColor: DS.optionBg, marginTop: 8 }]} onPress={() => { setShowThumbnailModal(false); pickCustomThumbnail(); }}><Text style={{color: DS.text, fontWeight:'700'}}>✏️ Gallery se Custom Lagao</Text></Pressable><Pressable style={styles.closeBtn} onPress={()=>setShowThumbnailModal(false)}><Text style={{color: DS.sub}}>Close</Text></Pressable></View></View></Modal>
+      {/* ✅ FIX 3 - Category Modal - Close - 20px upar */}
+      <Modal visible={showCategoryModal} transparent animationType="slide"><View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}><Text style={[styles.modalTitle, { color: DS.text }]}>Select Category</Text>{categories.map(cat=><Pressable key={cat} style={[styles.modalOption, { backgroundColor: DS.optionBg }, category===cat && {backgroundColor: DS.purple}]} onPress={()=>{setCategory(cat); setShowCategoryModal(false);}}><Text style={{color: category===cat ? 'white' : DS.text}}>{cat}</Text></Pressable>)}<Pressable style={styles.closeBtn} onPress={()=>setShowCategoryModal(false)}><Text style={{color: DS.sub}}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
+      {/* ✅ FIX 4 - AI Thumbnail Modal - Close - 20px upar */}
+      <Modal visible={showThumbnailModal} transparent animationType="fade"><View style={[styles.modalWrap, {justifyContent:'center', padding:20, paddingBottom: 76}]}><View style={[styles.modal, { backgroundColor: DS.modalBg, borderRadius:20}]}><Text style={[styles.modalTitle, { color: DS.text }]}>AI Thumbnail Generator</Text><Text style={{color: DS.sub, fontSize:12, marginBottom:12}}>AI will generate 3 best thumbnails for your video</Text><Pressable style={[styles.modalOption, {backgroundColor: DS.purple}]} onPress={()=>{setSelectedCover(3); setShowCoverPreview(true); setShowThumbnailModal(false); Alert.alert('AI Thumbnail', '3 thumbnails generated!');}}><Text style={{color:'white', fontWeight:'700'}}>✨ Generate Thumbnails</Text></Pressable><Pressable style={[styles.modalOption, { backgroundColor: DS.optionBg, marginTop: 8 }]} onPress={() => { setShowThumbnailModal(false); pickCustomThumbnail(); }}><Text style={{color: DS.text, fontWeight:'700'}}>✏️ Gallery se Custom Lagao</Text></Pressable><Pressable style={styles.closeBtn} onPress={()=>setShowThumbnailModal(false)}><Text style={{color: DS.sub}}>Close</Text></Pressable><View style={styles.modalBottomSpacer} /></View></View></Modal>
+      {/* ✅ FIX 5 - Visibility Modal - Close - 20px upar */}
       <Modal visible={showVisibilityModal} transparent animationType="slide">
         <View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -442,8 +445,10 @@ export default function LongCoverScreen({ route, navigation }) {
           ))}
           <View style={{ backgroundColor: DS.infoBg, padding: 12, borderRadius: 12, marginTop: 12 }}><Text style={{ color: DS.purpleLight, fontSize: 11, fontWeight: '700' }}>Selected: {getVisibilityLabel()}</Text></View>
           <Pressable style={styles.closeBtn} onPress={() => setShowVisibilityModal(false)}><Text style={{ color: DS.sub }}>Close</Text></Pressable>
+          <View style={styles.modalBottomSpacer} />
         </View></View>
       </Modal>
+      {/* ✅ FIX 6 - Comments Modal - Close - 20px upar */}
       <Modal visible={showCommentsModal} transparent animationType="slide">
         <View style={styles.modalWrap}><View style={[styles.modal, { backgroundColor: DS.modalBg }]}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -460,6 +465,7 @@ export default function LongCoverScreen({ route, navigation }) {
           ))}
           <View style={{ backgroundColor: DS.infoBg, padding: 12, borderRadius: 12, marginTop: 12 }}><Text style={{ color: DS.purpleLight, fontSize: 11, fontWeight: '700' }}>Selected: {getCommentLabel()} {commentSetting === 'off' ? '• Comment box band rahega' : commentSetting === 'review' ? '• Comment pehle tu approve karega' : '• Sab comment kar sakte hain'}</Text></View>
           <Pressable style={styles.closeBtn} onPress={() => setShowCommentsModal(false)}><Text style={{ color: DS.sub }}>Close</Text></Pressable>
+          <View style={styles.modalBottomSpacer} />
         </View></View>
       </Modal>
     </ScrollView>
@@ -509,8 +515,10 @@ const styles = StyleSheet.create({
   publishBtn:{padding:16, borderRadius:14, alignItems:'center', marginTop:20},
   publishBtnTxt:{color:'white', fontWeight:'800', fontSize:15},
   draftBtn:{padding:14, borderRadius:14, alignItems:'center', marginTop:10, borderWidth:1},
-  modalWrap:{flex:1, backgroundColor:'rgba(0,0,0,0.7)', justifyContent:'flex-end'},
-  modal:{padding:20, borderTopLeftRadius:20, borderTopRightRadius:20},
+  // ✅ FIX - Modal - Neeche 56px + 20px spacer = Close Back button se 20px upar
+  modalWrap:{flex:1, backgroundColor:'rgba(0,0,0,0.7)', justifyContent:'flex-end', paddingBottom: 56},
+  modal:{padding:20, paddingBottom:16, borderTopLeftRadius:20, borderTopRightRadius:20},
+  modalBottomSpacer:{height:20},
   modalTitle:{fontWeight:'800', fontSize:16, marginBottom:12},
   modalOption:{padding:14, borderRadius:12, marginTop:8, alignItems:'center'},
   closeBtn:{padding:14, alignItems:'center', marginTop:10},

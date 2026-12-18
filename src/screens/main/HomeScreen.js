@@ -1,4 +1,4 @@
-// src/screens/main/HomeScreen.js - NEXO HOME - FINAL - VIEWS + LIKE + SAVE FIX - Backend ke saath 100% sync
+// src/screens/main/HomeScreen.js - NEXO HOME - FINAL - VIEWS + LIKE + SAVE FIX - Cancel Button Nav Bar Fix - 20px Gap
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { View, Text, FlatList, StyleSheet, TouchableOpacity, Pressable, Modal, useWindowDimensions, ActivityIndicator, Image, Animated, Dimensions, Share, Alert, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -90,7 +90,6 @@ const getVideoDuration = (item) => {
   const raw = item?.duration ?? item?.durationSec ?? item?.totalDuration ?? item?.videoDuration ?? item?.length ?? 0;
   return formatDuration(raw);
 };
-// ✅ VIEWS - Backend ka number hi asli hai
 const getViewsNum = (item) => {
   if (!item) return 0;
   const v = Number(item?.views ?? item?.viewCount ?? item?.viewsCount ?? item?.totalViews ?? item?.view_count ?? item?.stats?.views ?? 0);
@@ -254,7 +253,6 @@ export default function HomeScreen({ route }) {
   currentUserRef.current = currentUser;
   const prevViewsRef = useRef({});
   const bellClearedAtRef = useRef(0);
-  // ✅ NEW - Views ko 1 baar hi bhejne ke liye - Double count nahi hoga
   const viewedInSessionRef = useRef(new Set());
   const viewingNowRef = useRef(new Set());
   const getBadgeText = (count) => { if (!count || count <= 0) return null; if (count > 99) return '99+'; return String(count); };
@@ -297,7 +295,6 @@ export default function HomeScreen({ route }) {
 
   useEffect(() => { refreshBellCount(); const t = setInterval(refreshBellCount, 5000); return () => clearInterval(t); }, [refreshBellCount]);
 
-  // ✅ FIX - VIEWS CACHE - Sirf backup ke liye, backend hi jeetega
   const getCachedViewsMap = useCallback(async (ids) => {
     const map = {};
     for (const id of ids) {
@@ -309,11 +306,9 @@ export default function HomeScreen({ route }) {
     return map;
   }, []);
 
-  // ✅ NEW - YOUTUBE / INSTAGRAM JAISA VIEW - Card dikhte hi 1 baar backend ko bhejega
   const sendViewToBackend = useCallback(async (postId) => {
     const pid = String(postId);
     if (!pid || viewedInSessionRef.current.has(pid) || viewingNowRef.current.has(pid)) return;
-    // Sirf video wale ka view bhejo - photo / article ka view nahi ginte YouTube me bhi
     const post = feed.find(p => String(p.id) === pid);
     if (!post || !(post.video || post.videoUrl || post.videoUri)) return;
     viewedInSessionRef.current.add(pid);
@@ -321,7 +316,6 @@ export default function HomeScreen({ route }) {
     try {
       const username = String(currentUserRef.current?.handle || '').replace('@','');
       const deviceId = deviceIdRef.current || await getDeviceId();
-      // Owner bhi ginega - Owner ko skip mat karo, backend me bhi owner ko ginte hai
       const res = await fetch(`${BASE_URL}/api/posts/${pid}/view`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -338,11 +332,9 @@ export default function HomeScreen({ route }) {
     finally { viewingNowRef.current.delete(pid); }
   }, [feed]);
 
-  // ✅ NEW - FlatList ko batayega kaunsa card dikh raha hai
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     for (const v of (viewableItems || [])) {
       if (v?.isViewable && v?.item?.id) {
-        // Thoda delay taaki scroll karte hue har card ka view na gine - 800ms ruka to hi view
         setTimeout(() => { sendViewToBackend(v.item.id); }, 800);
       }
     }
@@ -386,7 +378,6 @@ export default function HomeScreen({ route }) {
         const realName = getRealName(p);
         const realUser = getRealUsername(p);
         const likedBy = p.likedBy || p.likedUsers || p.likesBy || [];
-        // ✅ LIKE FIX - deviceId + username dono se check, @ hatake
         const myNameClean = myHandle.replace('@','').toLowerCase();
         const likedFromBackend = Array.isArray(likedBy) ? likedBy.map(x => String(x).toLowerCase()).includes(deviceIdRef.current.toLowerCase()) || likedBy.map(x => String(x).toLowerCase()).includes('user:' + myNameClean) || likedBy.map(x => String(x).toLowerCase()).includes(myNameClean) : (p.liked === true);
         const isLiked = likedFromBackend || likedNow.map(String).includes(String(p.id));
@@ -395,7 +386,6 @@ export default function HomeScreen({ route }) {
         const backendViews = getViewsNum(p);
         const prevViews = Number(prevViewsRef.current[pid] || 0);
         const cachedViews = Number(cacheMap[pid] || 0);
-        // ✅ Backend jeetega - Backend 0 bhejega to bhi cache wala rahega, par backend ka naya bada number aate hi wahi dikhega
         const finalViews = Math.max(backendViews, prevViews, cachedViews);
         prevViewsRef.current[pid] = finalViews;
         return { ...p, createdAt: p.createdAt ?? p.created_at ?? p.postedAt ?? p.time ?? null, created_at: p.created_at ?? p.createdAt ?? p.postedAt ?? null, views: finalViews, viewCount: finalViews, viewsCount: finalViews, totalViews: finalViews, crop: p.crop || p.cropRatio || p.ratio || '1:1', images: fixedImages, thumbnail: thumb, thumbnailUrl: thumb, cover: thumb, coverImage: thumb, image: thumb || fixedImages[0] || null, selectedCover: thumb, video: fixUrl(p.video || p.videoUrl || p.videoUri || null), videoUrl: fixUrl(p.videoUrl || p.video || p.videoUri || null), videoUri: fixUrl(p.videoUri || p.video || p.videoUrl || null), photo: fixUrl(p.photo || p.avatar || p.userPhoto || a?.photo || a?.avatar || null), duration: dur, durationSec: dur, totalDuration: dur, location: getLocationName(p?.location || p?.locationName), locationName: getLocationName(p?.location || p?.locationName), title: toText(p?.title, ''), desc: toText(p?.desc || p?.content, ''), content: toText(p?.content || p?.desc, ''), subtitle: toText(p?.subtitle || '', ''), name: realName, fullName: realName, handle: '@' + realUser, username: realUser, liked: isLiked, likes: likeNum, };
@@ -432,7 +422,6 @@ export default function HomeScreen({ route }) {
     const dur = Number(item.duration ?? item.durationSec ?? item.totalDuration ?? 0) || 0;
     const v = getViewsNum(item);
     const postToSend = { ...item, thumbnail: thumb, thumbnailUrl: thumb, cover: thumb, duration: dur, durationSec: dur, views: v, viewCount: v, viewsCount: v, totalViews: v };
-    // ✅ Video kholte hi view bhejo - Owner bhi ginega
     sendViewToBackend(item.id);
     navigation.navigate('VideoDetail', { post: postToSend, videoId: item.id, videoUrl: item.video || item.videoUri || item.videoUrl, videoUri: item.video || item.videoUri || item.videoUrl, thumbnail: thumb, cover: thumb, selectedCover: thumb, duration: dur, durationSec: dur, totalDuration: dur, title: item.title, name: item.name, handle: item.handle, isDark: isDark, views: v, viewCount: v, createdAt: item.createdAt || item.created_at || item.postedAt || item.time });
   }, [navigation, isDark, sendViewToBackend]);
@@ -444,7 +433,6 @@ export default function HomeScreen({ route }) {
   const goToProfile = useCallback((item) => { navigation.navigate('UserProfile', { userId: (toText(item.handle, '@user')).replace('@', ''), username: item.handle, name: item.name, avatarColor: getAvatarColor(item.name), avatarText: (toText(item.name, 'A')).charAt(0).toUpperCase(), photo: item.photo || null, isDark: isDark, from: 'Home' }); }, [navigation, isDark]);
   const goToComments = useCallback((item) => { navigation.navigate('PostComments', { post: item, postId: item.id, postTitle: item.title, postType: item.type, isDark: isDark, currentUser: currentUserRef.current, currentName: currentUserRef.current.name, currentHandle: currentUserRef.current.handle, currentPhoto: currentUserRef.current.photo }); }, [navigation, isDark]);
   const onFilterChange = (f) => { if (f === filter) return; setFilter(f); setHiddenPosts([]); setExpanded({}); };
-  // ✅ LIKE FIX - @ hatake bhejo, deviceId pakka bhejo, backend wala count hi dikhao
   const handleLike = async (id) => {
     if (likingId) return;
     const post = feed.find(p => String(p.id) === String(id));
@@ -484,7 +472,6 @@ export default function HomeScreen({ route }) {
   const getPostLink = (post) => `https://nexo.app/post/${post?.id || 'post'}`;
   const handleSharePost = async () => { const post = selectedPost; setShowOptions(false); if (!post) return; try { await Share.share({ message: `${toText(post.title, '')}\n${toText(post.desc, '').slice(0, 100)}\n${getPostLink(post)}` }); } catch {} };
   const handleCopyLink = async () => { const post = selectedPost; setShowOptions(false); if (!post) return; await Clipboard.setStringAsync(getPostLink(post)); Alert.alert('Link Copied', 'Post link copy ho gaya'); };
-  // ✅ SAVE FIX - Local + Backend dono me save hoga
   const handleSavePost = async () => { const post = selectedPost; setShowOptions(false); if (!post) return; const nowSaved = toggleSave(post); setSavedPosts(getSavedPosts().map(p => String(p.id))); try { const myHandle = String(currentUserRef.current?.handle || '').replace('@',''); await fetch(`${BASE_URL}/api/users/${myHandle}/saved`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ postId: post.id, willSave: nowSaved }) }); } catch {} Alert.alert(nowSaved ? 'Saved' : 'Unsaved', nowSaved ? 'Post save ho gaya.' : 'Post unsave kar diya'); };
   const handleCardSave = async (item) => { if (!item) return; const nowSaved = toggleSave(item); setSavedPosts(getSavedPosts().map(p => String(p.id))); try { const myHandle = String(currentUserRef.current?.handle || '').replace('@',''); await fetch(`${BASE_URL}/api/users/${myHandle}/saved`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ postId: item.id, willSave: nowSaved }) }); } catch {} };
   const handleReportPost = async () => { const post = selectedPost; setShowOptions(false); if (!post) return; navigation.navigate('Report', { type: 'post', postId: post.id, name: post.name, username: post.handle, isDark: isDark }); };
@@ -502,7 +489,8 @@ export default function HomeScreen({ route }) {
     </View></View>
       <Modal visible={showSidebar} transparent animationType="none" onRequestClose={() => setShowSidebar(false)}><Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)' }} onPress={() => setShowSidebar(false)}><Animated.View style={{ width: W * 0.8, height: '100%', backgroundColor: C.card, padding: 20, transform: [{ translateX: slideAnim }] }}><Pressable onPress={(e) => e.stopPropagation()}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: C.border }}><UserAvatar name={currentUser.name} photo={currentUser.photo} size={48} /><View><Text style={{ color: C.title, fontWeight: '800', fontSize: 16 }}>{currentUser.name}</Text><Text style={{ color: C.sub, fontSize: 12 }}>{currentUser.handle}</Text></View><Pressable onPress={() => setShowSidebar(false)} style={{ marginLeft: 'auto' }}><Ionicons name="close" size={24} color={C.title} /></Pressable></View><FlatList data={SIDEBAR} keyExtractor={s => s.label} showsVerticalScrollIndicator={false} renderItem={({ item: s }) => { if (s.isNexoN) { return (<Pressable style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13, paddingHorizontal: 8, borderRadius: 10, backgroundColor: C.purpleSoft || C.lightPurple, borderWidth: 1, borderColor: C.purple, marginBottom: 4 }} onPress={() => onSidebarPress(s)}><NexoNLogo size={28} /><View style={{ flex: 1 }}><Text style={{ color: C.title, fontSize: 15, fontWeight: '800' }}>{s.label}</Text><Text style={{ color: C.sub, fontSize: 11 }}>Video Dekho, Coin Kamao</Text></View><View style={{ backgroundColor: C.purple, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8 }}><Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>{s.badge}</Text></View><Ionicons name="chevron-forward" size={16} color={C.sub} /></Pressable>); } return (<Pressable style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13, paddingHorizontal: 8, borderRadius: 10 }} onPress={() => onSidebarPress(s)}><Ionicons name={s.icon} size={24} color={C.title} /><Text style={{ color: C.title, fontSize: 15, fontWeight: '600' }}>{s.label}</Text>{s.badge ? <View style={{ backgroundColor: s.go === 'AppearanceInfinity' ? C.purple : s.go === 'AdsManager' ? C.green : s.go === 'Monetization' ? '#F59E0B' : '#007AFF', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, marginLeft: 'auto' }}><Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>{s.badge}</Text></View> : <Ionicons name="chevron-forward" size={16} color={C.sub} style={{ marginLeft: 'auto' }} />}</Pressable>); }} /></Pressable></Animated.View></Pressable></Modal>
       <Modal visible={!!fullImage} transparent animationType="fade" onRequestClose={() => setFullImage(null)}><SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}><View style={{ flex: 1, justifyContent: 'center' }}><Pressable style={{ position: 'absolute', top: 10, right: 20, zIndex: 10 }} onPress={() => setFullImage(null)}><Ionicons name="close" size={30} color="#fff" /></Pressable>{fullImage && <FlatList data={fullImage.images} horizontal pagingEnabled initialScrollIndex={fullImage.index} showsHorizontalScrollIndicator={false} keyExtractor={(u, i) => i.toString()} renderItem={({ item: img }) => (<View style={{ width: W, height: 500, justifyContent: 'center' }}><Image source={{ uri: img }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /></View>)} />}</View></SafeAreaView></Modal>
-      <Modal visible={showOptions} transparent animationType="fade" onRequestClose={() => setShowOptions(false)}><Pressable style={styles.overlay} onPress={() => setShowOptions(false)}><Pressable style={[styles.sheet, { backgroundColor: C.cardUp }]} onPress={() => { }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 0.5, borderBottomColor: C.border }}><Ionicons name="paper-plane-outline" size={24} color={C.title} /><Text style={{ color: C.title, fontSize: 18, fontWeight: '800' }}>Share Post</Text></View><Pressable style={styles.optRow} onPress={handleSharePost}><Ionicons name="paper-plane-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Share Post</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleCopyLink}><Ionicons name="link-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Copy Link</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleSavePost}><Ionicons name="bookmark-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Save Post</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleReportPost}><Ionicons name="flag-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Report Post</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleHidePost}><Ionicons name="eye-off-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Hide Post</Text></Pressable></Pressable><View style={styles.cancelWrap}><Pressable style={[styles.cancelBtn, { backgroundColor: C.card, borderColor: '#FF3B30' }]} onPress={() => setShowOptions(false)}><Text style={styles.cancelText}>Cancel</Text></Pressable></View></Pressable></Modal>
+      {/* ✅ FIX - Cancel ab Back button ke andar nahi jayega - Neeche 20px ka pakka gap */}
+      <Modal visible={showOptions} transparent animationType="fade" onRequestClose={() => setShowOptions(false)}><Pressable style={styles.overlay} onPress={() => setShowOptions(false)}><Pressable style={[styles.sheet, { backgroundColor: C.cardUp }]} onPress={() => { }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 0.5, borderBottomColor: C.border }}><Ionicons name="paper-plane-outline" size={24} color={C.title} /><Text style={{ color: C.title, fontSize: 18, fontWeight: '800' }}>Share Post</Text></View><Pressable style={styles.optRow} onPress={handleSharePost}><Ionicons name="paper-plane-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Share Post</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleCopyLink}><Ionicons name="link-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Copy Link</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleSavePost}><Ionicons name="bookmark-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Save Post</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleReportPost}><Ionicons name="flag-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Report Post</Text></Pressable><View style={[styles.optDivider, { backgroundColor: C.border }]} /><Pressable style={styles.optRow} onPress={handleHidePost}><Ionicons name="eye-off-outline" size={22} color={C.title} /><Text style={[styles.optText, { color: C.title }]}>Hide Post</Text></Pressable></Pressable><View style={styles.cancelWrap}><Pressable style={[styles.cancelBtn, { backgroundColor: C.card, borderColor: '#FF3B30' }]} onPress={() => setShowOptions(false)}><Text style={styles.cancelText}>Cancel</Text></Pressable></View><View style={styles.modalBottomSpacer} /></Pressable></Modal>
     </SafeAreaView>
   );
 }
@@ -512,6 +500,10 @@ const styles = StyleSheet.create({
   notifBadge: { position: 'absolute', top: -4, right: -6, backgroundColor: '#FF3B30', minWidth: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderWidth: 2, borderColor: '#000', zIndex: 10 },
   notifBadgeText: { color: '#fff', fontSize: 10, fontWeight: '900' },
   inlineCard: { padding: 14, borderRadius: 20, marginHorizontal: 8, marginTop: 8, marginBottom: 12, borderWidth: 1 }, name: { fontSize: 17, fontWeight: '800' }, username: { fontSize: 12, marginTop: 1 }, badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1 }, badgeText: { fontSize: 10, fontWeight: '800' },
-  bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, borderTopWidth: 1 }, tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', padding: 12 }, sheet: { borderRadius: 16, overflow: 'hidden' }, optRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 18 }, optText: { fontSize: 15, fontWeight: '500' }, optDivider: { height: 0.5 }, cancelWrap: { marginTop: 12, marginBottom: 10 }, cancelBtn: { height: 52, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 1 }, cancelText: { color: '#FF3B30', fontWeight: '700', fontSize: 16 },
+  bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, borderTopWidth: 1, paddingBottom: 16 }, tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  // ✅ FIX - Cancel Fix - Overlay neeche se 56px upar, + 20px spacer = Nav Bar se 20px upar Cancel
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', padding: 12, paddingBottom: 56 },
+  sheet: { borderRadius: 16, overflow: 'hidden' }, optRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 18 }, optText: { fontSize: 15, fontWeight: '500' }, optDivider: { height: 0.5 },
+  cancelWrap: { marginTop: 12, marginBottom: 0 }, cancelBtn: { height: 52, borderRadius: 12, justifyContent: 'center', alignItems: 'center', borderWidth: 1 }, cancelText: { color: '#FF3B30', fontWeight: '700', fontSize: 16 },
+  modalBottomSpacer: { height: 20 },
 });
