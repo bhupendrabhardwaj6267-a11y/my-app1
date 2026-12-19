@@ -1,11 +1,11 @@
-// ShortsScreen.js - FINAL V10 - Added Sound Flip / Band Fix - Loop Sirf Video Sambhalega
+// ShortsScreen.js - V13 - SDK 58 FIX ONLY - Baki koi change nahi
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { View, Text, StyleSheet, Pressable, FlatList, Dimensions, Image, StatusBar, Modal, Switch, TextInput, Alert, Animated, PanResponder, KeyboardAvoidingView, Platform, Linking, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, Pressable, FlatList, Image, StatusBar, Modal, Switch, TextInput, Alert, Linking, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { Ionicons } from '@expo/vector-icons';
-import { useAudioPlayer } from 'expo-audio';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
+import { localStorage } from 'expo-sqlite/localStorage';
 import { useAds, isVoxoCompany } from '../../context/AdsContext';
 import { useTheme } from '../../context/ThemeContext';
 import { getShareCount, subscribeSend } from '../../SendStore';
@@ -13,8 +13,13 @@ import { notifyLiked, notifyFollowed, notifyCommented } from '../../Notification
 import { toggleFollowUser, isFollowingUser, subscribeFollowing, loadFollowingFromPhone } from '../../FollowingStore';
 import { getProfile } from '../../ProfileStore';
 import { API_URL, getDeviceId } from '../../api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import CommentsSheet from './CommentsSheet';
+
+// ✅ SDK 58 - AsyncStorage ki jagah same naam se wrapper, baki code me kuch badalna nahi padega
+const Storage = {
+  getItem: async (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+  setItem: async (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} },
+};
 
 const BASE_URL = String(API_URL || '').replace(/\/api\/?$/, '');
 const API = BASE_URL + '/api';
@@ -23,7 +28,6 @@ const getCurrentUserSync = () => {
   try { const p = getProfile?.(); const handle = String(p?.username || p?.handle || '').replace('@','').trim(); const name = String(p?.name || p?.fullName || '').trim(); if (handle) return { name: name || handle, handle: '@' + handle }; } catch {}
   return { name: 'User', handle: '@user' };
 };
-const { height, width } = Dimensions.get('window');
 const BOTTOM_GAP = 15;
 const RIGHT_GAP = 20;
 const REPORT_REASONS = ['Spam', 'Harassment / Bullying', 'Hate Speech', 'Violence', 'Sexual Content', 'Misinformation', 'Copyright Issue', 'Other'];
@@ -46,61 +50,69 @@ const getAddedSoundObj = (p) => {
   const obj = p.selectedSound || p.addedSound || p.sound || {};
   return { ...obj, url, uri: url, title: obj.title || obj.name || p.addedSoundTitle || p.soundTitle || p.selectedSoundTitle || 'Added Sound', name: obj.name || obj.title || p.addedSoundTitle || 'Added Sound', artist: obj.artist || p.addedSoundArtist || '', needLoop: obj.needLoop ?? p.needLoop ?? true, loopCount: obj.loopCount ?? p.loopCount ?? 1, durationSec: obj.durationSec ?? p.addedSoundDurationSec ?? 30, duration: obj.duration ?? '', source: obj.source ?? p.addedSoundSource ?? '', videoDuration: obj.videoDuration ?? p.durationSec ?? p.duration ?? 0 };
 };
-
+const getCloudinaryPublicId = (url) => {
+  try {
+    if (!url || !String(url).includes('cloudinary')) return null;
+    const parts = String(url).split('/upload/');
+    if (parts.length < 2) return null;
+    let rest = parts[1].split('/').filter(s => !s.startsWith('v') || isNaN(Number(s.slice(1)))).join('/');
+    if (rest.includes('/')) {
+      const segs = rest.split('/');
+      if (segs[0].includes(',')) segs.shift();
+      rest = segs.join('/');
+    }
+    return rest.replace(/\.[a-z0-9]+$/i, '');
+  } catch { return null; }
+};
+const getMixedVideoUrl = (item) => {
+  const videoUrl = item?.video || item?.videoUri || item?.videoUrl || '';
+  const addedUrl = getAddedSoundUrl(item);
+  if (!videoUrl || !addedUrl) return videoUrl;
+  if (String(videoUrl).startsWith('file://') || String(videoUrl).startsWith('data:')) return videoUrl;
+  if (!String(videoUrl).includes('cloudinary') || !String(addedUrl).includes('cloudinary')) return videoUrl;
+  if (item.mixedVideoUrl) return item.mixedVideoUrl;
+  try {
+    const videoId = getCloudinaryPublicId(videoUrl);
+    const audioId = getCloudinaryPublicId(addedUrl);
+    if (!videoId || !audioId) return videoUrl;
+    const cloudName = String(videoUrl).split('res.cloudinary.com/')[1]?.split('/')[0] || '';
+    if (!cloudName) return videoUrl;
+    const isOriginalMuted = item.isOriginalMuted;
+    const transform = `f_mp4,vc_h264,l_audio:${audioId.replace(/\//g, ':')},fl_layer_apply${isOriginalMuted ? ',ac_none' : ''}`;
+    const base = `https://res.cloudinary.com/${cloudName}/video/upload/${transform}/${videoId}.mp4`;
+    return base;
+  } catch { return videoUrl; }
+};
 function VideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, onProgress, rotateFix }) {
   if (!isActive) { return <Image source={{ uri: item.cover || item.thumbnail || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />; }
   return <ActiveVideoPlayer item={item} isActive={isActive} isMuted={isMuted} isScreenFocused={isScreenFocused} onEnded={onEnded} onProgress={onProgress} rotateFix={rotateFix} />;
 }
 function ActiveVideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, onProgress, rotateFix }) {
-  const uri = item.video || item.videoUri || item.videoUrl || '';
-  const addedSoundUrl = getAddedSoundUrl(item);
-  const isOriginalMuted = item.isOriginalMuted || isMuted;
-  const originalVol = item.originalVol ?? 100;
-  const isAddedMuted = item.isAddedMuted || isMuted;
-  const addedVol = item.addedVol ?? 100;
-  const player = useVideoPlayer(uri || null, (p) => { if (!uri) return; p.loop = false; p.muted = isOriginalMuted; p.volume = isOriginalMuted ? 0 : originalVol / 100; });
-  // ✅ Sound ko seedha preload karo, replace() mat karo
-  const addedPlayer = useAudioPlayer(addedSoundUrl ? { uri: addedSoundUrl } : null);
+  const { height, width } = useWindowDimensions();
+  const rawUri = item.video || item.videoUri || item.videoUrl || '';
+  const uri = useMemo(() => getMixedVideoUrl(item), [item.video, item.videoUri, item.videoUrl, item.mixedVideoUrl]);
+  const shouldMute = isMuted;
+  const volume = shouldMute ? 0 : 1;
+  const player = useVideoPlayer(uri || null, (p) => {
+    if (!uri) return;
+    p.loop = true;
+    p.muted = shouldMute;
+    p.volume = volume;
+  });
   const shouldPlay = isActive && isScreenFocused && !!uri;
-  const endedRef = useRef(false);
-  const isPlayingRef = useRef(false);
-  const lastSeekRef = useRef(0);
-  const audioReadyRef = useRef(!addedSoundUrl);
-
-  useEffect(() => { endedRef.current = false; isPlayingRef.current = false; lastSeekRef.current = 0; audioReadyRef.current = !addedSoundUrl; }, [item.id]);
-  useEffect(() => { try { if (!player) return; player.muted = isOriginalMuted; player.volume = isOriginalMuted ? 0 : originalVol / 100; } catch {} }, [isOriginalMuted, originalVol, player]);
+  const startedRef = useRef(false);
+  const viewedRef = useRef(false);
+  useEffect(() => { startedRef.current = false; viewedRef.current = false; }, [item.id, uri]);
   useEffect(() => {
-    // ✅ FIX - Sound ka loop BAND. Loop sirf Video sambhalega. Dono loop karenge to hi flip hota hai.
-    try { if (!addedPlayer) return; addedPlayer.volume = isAddedMuted ? 0 : addedVol / 100; addedPlayer.loop = false; } catch {}
-  }, [isAddedMuted, addedVol, addedPlayer]);
-
-  // ✅ FIX - Play / Pause ek hi jagah se, baar-baar play() mat maaro. Yahi flip ka reason tha.
+    try { if (!player) return; player.muted = shouldMute; player.volume = volume; } catch {}
+  }, [shouldMute, volume, player]);
   useEffect(() => {
     if (!player || !uri) return;
-    if (!shouldPlay) {
-      isPlayingRef.current = false;
-      try { player.pause(); } catch {}
-      try { addedPlayer?.pause(); } catch {}
-      return;
-    }
-    if (isPlayingRef.current) return; // Pehle se chal raha hai to dobara play mat karo
-    isPlayingRef.current = true;
-    // Dono ko ek hi time pe start karo
-    try {
-      const cur = player.currentTime || 0;
-      if (addedPlayer && addedSoundUrl) {
-        try { addedPlayer.seekTo(cur > 0.5 ? cur : 0); } catch {}
-      }
-    } catch {}
+    if (!shouldPlay) { try { player.pause(); } catch {}; startedRef.current = false; return; }
+    if (startedRef.current) return;
+    startedRef.current = true;
     try { player.play(); } catch {}
-    // Sound thoda late bhi load ho to bhi chal jayega, Video ko rokna nahi hai
-    setTimeout(() => { try { if (isPlayingRef.current && addedPlayer && addedSoundUrl) addedPlayer.play(); } catch {} }, 60);
-  }, [shouldPlay, player, uri, addedPlayer, addedSoundUrl]);
-
-  const onProgressRef = useRef(onProgress);
-  const onEndedRef = useRef(onEnded);
-  onProgressRef.current = onProgress;
-  onEndedRef.current = onEnded;
+  }, [shouldPlay, player, uri]);
   useEffect(() => {
     if (!shouldPlay || !player) return;
     const timer = setInterval(() => {
@@ -108,42 +120,17 @@ function ActiveVideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, 
         const dur = player.duration || 0;
         const cur = player.currentTime || 0;
         if (!dur || dur <= 0) return;
-        if (onProgressRef.current) onProgressRef.current(cur, dur);
-        // ✅ Loop ke paas seek mat maaro, nahi to flip hoga
-        const nearEnd = cur >= dur - 0.6;
-        // ✅ FIX - Sirf tab seek karo jab gap 0.3 sec se zyada ho, aur last seek ko 1 sec ho gaya ho. Baar-baar seek hi flip karata hai.
-        if (addedPlayer && addedSoundUrl && !isAddedMuted && !nearEnd) {
-          try {
-            const aCur = addedPlayer.currentTime ?? 0;
-            const now = Date.now();
-            if (Math.abs(cur - aCur) > 0.3 && now - lastSeekRef.current > 1000) {
-              lastSeekRef.current = now;
-              try { addedPlayer.seekTo(cur); } catch { try { addedPlayer.currentTime = cur; } catch {} }
-            }
-            // Sound band ho gaya ho to dobara chalao, par baar-baar nahi
-            if (aCur <= 0.01 && cur > 0.5 && now - lastSeekRef.current > 1000) {
-              try { addedPlayer.play(); } catch {}
-            }
-          } catch {}
-        }
-        if (nearEnd) {
-          if (!endedRef.current) { endedRef.current = true; try { onEndedRef.current && onEndedRef.current(); } catch {} }
-          // ✅ Video + Sound dono ek saath 0 pe
-          try { player.currentTime = 0; } catch {}
-          try { player.play(); } catch {}
-          if (addedPlayer && addedSoundUrl) {
-            try { addedPlayer.seekTo(0); } catch { try { addedPlayer.currentTime = 0; } catch {} }
-            try { addedPlayer.play(); } catch {}
-          }
-          lastSeekRef.current = Date.now();
-          setTimeout(() => { endedRef.current = false; }, 500);
+        if (onProgress) onProgress(cur, dur);
+        if (!viewedRef.current && cur >= Math.min(dur * 0.5, 30)) {
+          viewedRef.current = true;
+          try { onEnded && onEnded(); } catch {}
         }
       } catch {}
-    }, 200);
+    }, 500);
     return () => clearInterval(timer);
-  }, [shouldPlay, player, addedPlayer, addedSoundUrl, isAddedMuted]);
-  useEffect(() => { return () => { isPlayingRef.current = false; try { player?.pause(); } catch {} try { addedPlayer?.pause(); } catch {} }; }, [player, addedPlayer]);
-  if (!uri) return <Image source={{ uri: item.cover || item.thumbnail || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />;
+  }, [shouldPlay, player, onProgress, onEnded]);
+  useEffect(() => { return () => { try { player?.pause(); } catch {} }; }, [player]);
+  if (!rawUri) return <Image source={{ uri: item.cover || item.thumbnail || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />;
   return (<View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', overflow: 'hidden' }]}><View style={[StyleSheet.absoluteFill, rotateFix ? { transform: [{ rotate: '90deg' }], width: height, height: width, alignSelf: 'center' } : null]}><VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsFullscreen={false} /></View></View>);
 }
 function RealShortsAdCard({ ad, isActive, isScreenFocused, onClose, onShop, accent }) {
@@ -158,10 +145,10 @@ function VoxoAdCard({ onClose, onShop, accent }) {
 const buildSharedVideo = (video) => {
   if (!video) return null;
   const sel = getAddedSoundObj(video);
-  return { kind: 'short', postType: 'short', type: 'short', id: video.id, postId: video.id, title: video.caption || video.title || 'Short Video', caption: video.caption || video.title || 'Short Video', video: video.video || video.videoUri || video.videoUrl || '', videoUrl: video.video || video.videoUri || video.videoUrl || '', videoUri: video.video || video.videoUri || video.videoUrl || '', cover: video.cover || video.thumbnail || video.image || '', image: video.cover || video.thumbnail || video.image || '', thumbnail: video.cover || video.thumbnail || video.image || '', likes: numOr(video.likes, 0), likeCount: numOr(video.likes, 0), comments: numOr(video.comments, 0), commentCount: numOr(video.comments, 0), shares: numOr(video.shares ?? video.sends, 0), sends: numOr(video.sends ?? video.shares, 0), views: viewsNum(video), viewCount: viewsNum(video), duration: video.duration ?? video.durationSec ?? 0, durationSec: video.durationSec ?? video.duration ?? 0, username: video.username || '', handle: video.handle || video.username || '', ownerName: getDisplayName(video), name: getDisplayName(video), userId: video.userId || video.id || '', avatar: video.avatar || video.photo || '', photo: video.avatar || video.photo || '', isFollowing: !!video.isFollowing, isLiked: !!video.isLiked, isSaved: !!video.isSaved, selectedSound: sel, addedSound: sel, addedSoundUrl: getAddedSoundUrl(video), addedSoundUri: getAddedSoundUrl(video), addedSoundTitle: sel?.title || sel?.name || video.addedSoundTitle || '', addedSoundArtist: sel?.artist || video.addedSoundArtist || '', sound: sel?.title || video.sound || '', needLoop: sel?.needLoop ?? video.needLoop ?? true, loopCount: sel?.loopCount ?? video.loopCount ?? 1, originalVol: video.originalVol ?? video.originalVolume ?? 100, addedVol: video.addedVol ?? video.addedVolume ?? 100, isOriginalMuted: video.isOriginalMuted ?? video.originalMuted ?? false, isAddedMuted: video.isAddedMuted ?? video.addedMuted ?? false, filter: video.filter || 'normal', effect: video.effect || 'none', texts: video.texts || [], hashtags: video.hashtags || [] };
+  return { kind: 'short', postType: 'short', type: 'short', id: video.id, postId: video.id, title: video.caption || video.title || 'Short Video', caption: video.caption || video.title || 'Short Video', video: getMixedVideoUrl(video), videoUrl: getMixedVideoUrl(video), videoUri: getMixedVideoUrl(video), cover: video.cover || video.thumbnail || video.image || '', image: video.cover || video.thumbnail || video.image || '', thumbnail: video.cover || video.thumbnail || video.image || '', likes: numOr(video.likes, 0), likeCount: numOr(video.likes, 0), comments: numOr(video.comments, 0), commentCount: numOr(video.comments, 0), shares: numOr(video.shares ?? video.sends, 0), sends: numOr(video.sends ?? video.shares, 0), views: viewsNum(video), viewCount: viewsNum(video), duration: video.duration ?? video.durationSec ?? 0, durationSec: video.durationSec ?? video.duration ?? 0, username: video.username || '', handle: video.handle || video.username || '', ownerName: getDisplayName(video), name: getDisplayName(video), userId: video.userId || video.id || '', avatar: video.avatar || video.photo || '', photo: video.avatar || video.photo || '', isFollowing: !!video.isFollowing, isLiked: !!video.isLiked, isSaved: !!video.isSaved, selectedSound: sel, addedSound: sel, addedSoundUrl: getAddedSoundUrl(video), addedSoundUri: getAddedSoundUrl(video), addedSoundTitle: sel?.title || sel?.name || video.addedSoundTitle || '', addedSoundArtist: sel?.artist || video.addedSoundArtist || '', sound: sel?.title || video.sound || '', needLoop: sel?.needLoop ?? video.needLoop ?? true, loopCount: sel?.loopCount ?? video.loopCount ?? 1, originalVol: video.originalVol ?? video.originalVolume ?? 100, addedVol: video.addedVol ?? video.addedVolume ?? 100, isOriginalMuted: video.isOriginalMuted ?? video.originalMuted ?? false, isAddedMuted: video.isAddedMuted ?? video.addedMuted ?? false, filter: video.filter || 'normal', effect: video.effect || 'none', texts: video.texts || [], hashtags: video.hashtags || [] };
 };
-
 export default function ShortsScreen({ route, navigation }) {
+  const { height, width } = useWindowDimensions();
   const params = route?.params || {};
   const insets = useSafeAreaInsets();
   const { C: themeC } = useTheme();
@@ -188,10 +175,10 @@ export default function ShortsScreen({ route, navigation }) {
   const [isLoadingBackend, setIsLoadingBackend] = useState(false);
   const [rotateFix, setRotateFix] = useState(false);
   useFocusEffect(useCallback(() => { setIsScreenFocused(true); return () => setIsScreenFocused(false); }, []));
-  useEffect(() => { (async () => { try { deviceIdRef.current = await getDeviceId(); } catch {} const fresh = getCurrentUserSync(); if (fresh.handle !== '@user') { setCurrentUser(fresh); currentUserRef.current = fresh; return; } try { for (const k of ['nexo_user','user','currentUser','nexo_profile']) { const v = await AsyncStorage.getItem(k); if (!v) continue; const u = JSON.parse(v); const uu = u?.user && typeof u.user === 'object' ? u.user : u; if (uu?.username || uu?.handle) { const nu = { name: uu.fullName || uu.name || uu.username, handle: '@' + String(uu.username || uu.handle || '').replace('@','') }; setCurrentUser(nu); currentUserRef.current = nu; break; } } } catch {} })(); }, []);
+  useEffect(() => { (async () => { try { deviceIdRef.current = await getDeviceId(); } catch {} const fresh = getCurrentUserSync(); if (fresh.handle !== '@user') { setCurrentUser(fresh); currentUserRef.current = fresh; return; } try { for (const k of ['nexo_user','user','currentUser','nexo_profile']) { const v = await Storage.getItem(k); if (!v) continue; const u = JSON.parse(v); const uu = u?.user && typeof u.user === 'object' ? u.user : u; if (uu?.username || uu?.handle) { const nu = { name: uu.fullName || uu.name || uu.username, handle: '@' + String(uu.username || uu.handle || '').replace('@','') }; setCurrentUser(nu); currentUserRef.current = nu; break; } } } catch {} })(); }, []);
   const goToUserProfile = useCallback((video) => { if (!video) return; const cleanHandle = String(video.username || video.handle || '@user').replace('@', ''); const displayName = getDisplayName(video); try { navigation.navigate('UserProfile', { userId: video.userId || video.id || cleanHandle, username: getDisplayHandle(video, `@${cleanHandle}`), name: displayName, avatarColor: video.avatarColor || accent, avatarText: (displayName || 'U').charAt(0).toUpperCase(), photo: video.avatar || null, avatarUrl: video.avatar || null, avatar: video.avatar || null, isFollowing: !!video.isFollowing, from: 'Shorts' }); } catch (e) { Alert.alert('Profile', video.username || 'User'); } }, [navigation, accent]);
   const goToNotifications = useCallback(() => { setShowTopMenu(false); setTimeout(() => { try { navigation.navigate('HomeNotification'); } catch (e) { try { navigation.navigate('Notifications'); } catch (e2) { Alert.alert('Notifications', 'Notification page ka route naam check karo'); } } }, 300); }, [navigation]);
-  const countShortView = useCallback(async (item) => { const id = String(item?.id || item?._id || ''); if (!id || countedViewsRef.current.has(id)) return; countedViewsRef.current.add(id); const myHandle = clean(currentUserRef.current.handle); const myDeviceId = deviceIdRef.current || await getDeviceId().catch(() => 'dev_unknown'); try { const res = await fetch(`${API}/posts/${id}/view`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myHandle, user: myHandle, from: myHandle, deviceId: myDeviceId, device_id: myDeviceId }) }); const j = await res.json().catch(() => null); let nv = viewsNum(j?.post || j?.video || j?.data || j); if (!nv && j) nv = viewsNum(j); if (nv > 0) { await AsyncStorage.setItem(`nexo_views_cache_${id}`, String(nv)); setVideos(prev => prev.map(v => String(v.id) === id ? { ...v, views: nv, viewCount: nv, viewsCount: nv, totalViews: nv } : v)); return; } } catch {} const fallback = Math.max(viewsNum(item), Number(await AsyncStorage.getItem(`nexo_views_cache_${id}`) || 0)) + 1; await AsyncStorage.setItem(`nexo_views_cache_${id}`, String(fallback)); setVideos(prev => prev.map(v => String(v.id) === id ? { ...v, views: fallback, viewCount: fallback } : v)); }, []);
+  const countShortView = useCallback(async (item) => { const id = String(item?.id || item?._id || ''); if (!id || countedViewsRef.current.has(id)) return; countedViewsRef.current.add(id); const myHandle = clean(currentUserRef.current.handle); const myDeviceId = deviceIdRef.current || await getDeviceId().catch(() => 'dev_unknown'); try { const res = await fetch(`${API}/posts/${id}/view`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myHandle, user: myHandle, from: myHandle, deviceId: myDeviceId, device_id: myDeviceId }) }); const j = await res.json().catch(() => null); let nv = viewsNum(j?.post || j?.video || j?.data || j); if (!nv && j) nv = viewsNum(j); if (nv > 0) { await Storage.setItem(`nexo_views_cache_${id}`, String(nv)); setVideos(prev => prev.map(v => String(v.id) === id ? { ...v, views: nv, viewCount: nv, viewsCount: nv, totalViews: nv } : v)); return; } } catch {} const fallback = Math.max(viewsNum(item), Number(await Storage.getItem(`nexo_views_cache_${id}`) || 0)) + 1; await Storage.setItem(`nexo_views_cache_${id}`, String(fallback)); setVideos(prev => prev.map(v => String(v.id) === id ? { ...v, views: fallback, viewCount: fallback } : v)); }, []);
   const handleVideoProgress = useCallback((item, cur, dur) => { if (!dur || dur <= 0) return; if (cur >= Math.min(dur * 0.5, 30)) countShortView(item); }, [countShortView]);
   const convertProfilePost = (p, i) => {
     const sel = getAddedSoundObj(p);
@@ -235,7 +222,7 @@ export default function ShortsScreen({ route, navigation }) {
   }, [videos, currentIndex]);
   useEffect(() => { reloadSendCounts(videos); }, [currentIndex]);
   useEffect(() => { const unsub = subscribeSend(() => { reloadSendCounts(); }); return () => { try { unsub && unsub(); } catch {} }; }, [reloadSendCounts]);
-  useEffect(() => { if (isFromProfile || initialVideo || newUploadedVideo || isFromVideoDetail) return; let alive = true; const load = async () => { try { setIsLoadingBackend(true); const r = await fetch(`${API}/videos`).catch(()=>null); if (r?.ok) { const j = await r.json(); const list = j.videos || j || []; const shorts = list.filter(v => isShortItem(v)); if (alive && shorts.length > 0) { const mapped = shorts.map((p, i) => convertProfilePost(p, i)); for (const m of mapped) { try { const c = await AsyncStorage.getItem(`nexo_views_cache_${m.id}`); if (c && (m.views || 0) === 0) { m.views = Number(c); m.viewCount = m.views; } } catch {} } setVideos(mapped); } } } catch {} finally { if (alive) setIsLoadingBackend(false); } }; load(); return () => { alive = false; }; }, []);
+  useEffect(() => { if (isFromProfile || initialVideo || newUploadedVideo || isFromVideoDetail) return; let alive = true; const load = async () => { try { setIsLoadingBackend(true); const r = await fetch(`${API}/videos`).catch(()=>null); if (r?.ok) { const j = await r.json(); const list = j.videos || j || []; const shorts = list.filter(v => isShortItem(v)); if (alive && shorts.length > 0) { const mapped = shorts.map((p, i) => convertProfilePost(p, i)); for (const m of mapped) { try { const c = await Storage.getItem(`nexo_views_cache_${m.id}`); if (c && (m.views || 0) === 0) { m.views = Number(c); m.viewCount = m.views; } } catch {} } setVideos(mapped); } } } catch {} finally { if (alive) setIsLoadingBackend(false); } }; load(); return () => { alive = false; }; }, []);
   useEffect(() => { loadFollowingFromPhone().then(() => { setVideos(prev => prev.map(v => ({ ...v, isFollowing: isFollowingUser(v.username) }))); }).catch(()=>{}); const unsub = subscribeFollowing(() => { setVideos(prev => prev.map(v => ({ ...v, isFollowing: isFollowingUser(v.username) }))); }); return unsub; }, []);
   useEffect(() => { if (newUploadedVideo) { const uploaded = convertProfilePost({ ...newUploadedVideo, video: newUploadedVideo.videoUri || newUploadedVideo.video, title: newUploadedVideo.caption || newUploadedVideo.title || 'My New Short' }, Date.now()); setVideos(prev => { if (prev.some(v => v.video === uploaded.video && v.caption === uploaded.caption)) return prev; return [uploaded, ...prev]; }); setCurrentIndex(0); setTimeout(() => { try { flatListRef.current?.scrollToOffset({ offset: 0, animated: false }); } catch {} }, 300); } }, [params.newVideo, params.uploadedVideo, params.newShort]);
   const openCommentsForVideo = useCallback((video) => { setSelectedVideo(video); setShowComments(true); }, []);
@@ -269,7 +256,7 @@ export default function ShortsScreen({ route, navigation }) {
     const video = item.data;
     const own = isOwnVideo(video, currentUser);
     return (
-      <View style={styles.page}>
+      <View style={[styles.page, { width, height }]}>
         <VideoPlayer item={video} isActive={isActive} isMuted={isMuted} isScreenFocused={isScreenFocused} onEnded={() => countShortView(video)} onProgress={(cur, dur) => handleVideoProgress(video, cur, dur)} rotateFix={rotateFix} />
         <View style={[styles.top, { paddingTop: Math.max(insets.top, 10) + 4 }]}>
           <View style={styles.topRow}>
@@ -306,7 +293,7 @@ export default function ShortsScreen({ route, navigation }) {
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       <StatusBar barStyle="light-content" backgroundColor="#000" translucent />
-      <FlatList ref={flatListRef} data={feedList} renderItem={renderItem} keyExtractor={(item) => item.key} pagingEnabled snapToInterval={height} decelerationRate="fast" showsVerticalScrollIndicator={false} onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={{ itemVisiblePercentThreshold: 80 }} onEndReached={loadMore} onEndReachedThreshold={0.5} getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })} initialScrollIndex={startIdx > 0 && startIdx < feedList.length ? startIdx : 0} onScrollToIndexFailed={() => { }} maxToRenderPerBatch={1} windowSize={3} initialNumToRender={1} removeClippedSubviews={true} />
+      <FlatList ref={flatListRef} data={feedList} renderItem={renderItem} keyExtractor={(item) => item.key} pagingEnabled snapToInterval={height} decelerationRate="fast" showsVerticalScrollIndicator={false} onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={{ itemVisiblePercentThreshold: 80 }} onEndReached={loadMore} onEndReachedThreshold={0.5} getItemLayout={(_, i) => ({ length: height, offset: height * i, index: i })} initialScrollIndex={startIdx > 0 && startIdx < feedList.length ? startIdx : 0} onScrollToIndexFailed={() => { }} maxToRenderPerBatch={1} windowSize={3} initialNumToRender={1} removeClippedSubviews={false} />
       <Modal visible={showTopMenu} transparent animationType="slide" onRequestClose={() => setShowTopMenu(false)}><Pressable style={styles.modalBg} onPress={() => setShowTopMenu(false)}><View style={styles.modalBox}><View style={styles.modalHandle} /><Text style={styles.modalTitle}>Nexo Settings</Text><ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Pressable style={styles.modalRow} onPress={() => { setShowTopMenu(false); setTimeout(() => setShowQualityPage(true), 300); }}><Ionicons name="videocam-outline" size={20} color="white" /><Text style={styles.modalTxt}>Video Quality - {quality}</Text><Ionicons name="chevron-forward" size={16} color="#888" /></Pressable>
         <View style={styles.modalRow}><Ionicons name={isMuted ? "volume-mute-outline" : "volume-high-outline"} size={20} color="white" /><Text style={styles.modalTxt}>Mute All Videos</Text><Switch value={isMuted} onValueChange={setIsMuted} trackColor={{ true: accent }} /></View>

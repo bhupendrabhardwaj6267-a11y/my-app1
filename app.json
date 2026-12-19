@@ -61,7 +61,9 @@
       "expo-audio",
       "expo-asset",
       "expo-speech-recognition",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-sqlite",
+      "expo-router"
     ],
     "extra": {
       "eas": {

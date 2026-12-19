@@ -6,6 +6,7 @@ import { useTheme } from '../../context/ThemeContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as Crypto from 'expo-crypto';
+import * as FileSystem from 'expo-file-system';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { notifyMessage } from '../../NotificationStore';
 import { sendChat, getChats, getAllUsers, API_URL } from '../../api';
@@ -14,9 +15,9 @@ import { getProfile } from '../../ProfileStore';
 const MAX_LEN = 2000, MAX_SELECT = 50, API_BASE = API_URL, SALT = 'NEXO-E2EE-v1-2026';
 const getPhoto = (i) => { if (!i) return null; const p = i.photo || i.avatar || i.avatarUrl || i.profilePic || i.profilePhoto || i.image || i.photoUrl || i.senderPhoto || i.otherPhoto || i.fromPhoto || null; return p && String(p).trim() && String(p) !== 'null' ? String(p).trim() : null; };
 const getInitial = (n) => String(n || '?').trim().charAt(0).toUpperCase();
-const isActiveNow = (lastSeen, online, lastMsg) => { if (online) return true; const now = Date.now(); return (lastSeen && now - Number(lastSeen) < 120000) || (lastMsg && now - Number(lastMsg) < 120000); };
+const isActiveNow = (lastSeen, online) => { if (online === true) return true; const now = Date.now(); return !!(lastSeen && now - Number(lastSeen) < 120000); };
 const fmt = (n) => { const v = Number(n || 0); if (v < 1000) return String(v); if (v < 1e6) return (v / 1e3).toFixed(1).replace('.0', '') + 'K'; if (v < 1e9) return (v / 1e6).toFixed(1).replace('.0', '') + 'M'; return (v / 1e9).toFixed(1).replace('.0', '') + 'B'; };
-const timeAgo = (t) => { if (!t) return ''; const d = Date.now() - Number(t); if (d < 60000) return 'Just now'; if (d < 3600000) return `${Math.floor(d / 60000)} min ago`; if (d < 86400000) return `${Math.floor(d / 3600000)} hr ago`; const day = Math.floor(d / 86400000); if (day === 1) return 'Yesterday'; if (day < 7) return `${day} days ago`; return new Date(Number(t)).toLocaleDateString(); };
+const timeAgo = (t) => { if (!t) return ''; const d = Date.now() - Number(t); if (d < 60000) return 'Just now'; if (d < 3600000) return `${Math.floor(d / 60000)} min ago`; if (d < 86400000) return `${Math.floor(d / 3600000)} hr ago`; const day = Math.floor(d / 86400000); if (day === 1) return 'Yesterday'; if (day < 7) return `${day} days ago`; return new Date(Number(t)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const fmtTime = (t) => { if (!t) return 'Now'; const d = new Date(Number(t)); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, '0'); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; const s = `${h}:${m} ${ap}`; const n = new Date(); if (d.toDateString() === n.toDateString()) return s; const y = new Date(n); y.setDate(n.getDate() - 1); return d.toDateString() === y.toDateString() ? 'Yesterday' : s; };
 const sortMsgs = (l) => [...(l || [])].sort((a, b) => Number(a.createdAt || a.id || 0) - Number(b.createdAt || b.id || 0));
 const dedupe = (l) => { const s = new Set(), o = []; for (const m of l || []) { if (m?.id && s.has('ID_' + m.id)) continue; if (m?.id) s.add('ID_' + m.id); o.push(m); } return o; };
@@ -58,7 +59,6 @@ export default function ChatDetail({ navigation, route }) {
   const isMonetized = route?.params?.isMonetized === true || route?.params?.monetized === true || route?.params?.isVerified === true;
   const otherClean = String(toUsername).replace(/@/g, '').toLowerCase();
 
-  // ✅ FIX - HEARTBEAT - Main app me hu ye backend ko har 15 sec me batao - Isse dusre ko main Active dikhunga, bina message kiye bhi
   useEffect(() => {
     if (!myUsername) return;
     const beat = async () => { try { await fetch(`${API_BASE}/api/users/heartbeat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myUsername }) }); } catch {} };
@@ -66,32 +66,27 @@ export default function ChatDetail({ navigation, route }) {
     return () => { clearInterval(t); fetch(`${API_BASE}/api/users/offline`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: myUsername }) }).catch(() => {}); };
   }, [myUsername]);
 
-  // ✅ FIX - PRESENCE - Dusre ka Active / LastSeen backend se lo, message ke date se nahi - 7/12/2026 yahi khatam hoga
   const fetchPresence = async () => {
     try {
       const r = await fetch(`${API_BASE}/api/users/presence/${otherClean}`); const j = await r.json();
       if (j?.success) {
         if (j.lastSeen) setOtherLastSeen(Number(j.lastSeen));
-        if (j.online === true) setOtherOnline(true);
         if (j.photo && !otherPhoto) setOtherPhoto(getPhoto(j));
-        // ✅ FIX - Backend ne online bola hai to Green hi rahega, message ka wait nahi karega
-        if (j.online) setOtherOnline(true); else if (j.lastSeen && Date.now() - Number(j.lastSeen) > 120000) setOtherOnline(false);
+        if (typeof j.online === 'boolean') setOtherOnline(j.online);
+        else if (j.lastSeen) setOtherOnline(Date.now() - Number(j.lastSeen) < 120000);
       }
     } catch {}
   };
   useEffect(() => { fetchPresence(); const t = setInterval(fetchPresence, 15000); return () => clearInterval(t); }, [otherClean]);
+  useEffect(() => { if (otherLastSeen && Date.now() - Number(otherLastSeen) > 120000) setOtherOnline(false); const t = setInterval(() => { if (otherLastSeen && Date.now() - Number(otherLastSeen) > 120000) setOtherOnline(false); }, 5000); return () => clearInterval(t); }, [otherLastSeen]);
+  const onlineText = () => { if (isListening) return 'Recording...'; if (isTyping) return 'typing...'; if (blocked) return 'Blocked'; if (isGroup) return memberList.length ? memberList.length + ' members' : 'Group'; if (otherOnline) return 'Active now'; if (!otherLastSeen) return 'Offline'; return `Last seen ${timeAgo(otherLastSeen)}`; };
 
-  // ✅ FIX - ACTIVE - Backend presence + Message time dono se - Koi ek 2 min ke andar hai to Green
-  useEffect(() => { const f = () => setOtherOnline(isActiveNow(otherLastSeen, route?.params?.online === true, lastMsgTime)); f(); const t = setInterval(f, 5000); return () => clearInterval(t); }, [otherLastSeen, lastMsgTime]);
-  const onlineText = () => { if (isListening) return 'Recording...'; if (isTyping) return 'typing...'; if (blocked) return 'Blocked'; if (isGroup) return memberList.length ? memberList.length + ' members' : 'Group'; if (otherOnline) return 'Active now'; if (!otherLastSeen && !lastMsgTime) return 'Offline'; return `Last seen ${timeAgo(lastMsgTime && lastMsgTime > (otherLastSeen || 0) ? lastMsgTime : otherLastSeen)}`; };
-
-  // ✅ FIX - PHOTO - Pehle backend / params se, nahi mili to Users se - Photo ab 2 jagah se aayegi, miss nahi hogi
   useEffect(() => { (async () => { try { const users = await getAllUsers(); const f = (users || []).find(u => String(u.username || u.handle || '').replace(/@/g, '').toLowerCase() === otherClean); if (f) { if (!otherPhoto && getPhoto(f)) setOtherPhoto(getPhoto(f)); if (f.lastSeen && !otherLastSeen) setOtherLastSeen(f.lastSeen); } } catch {} })(); }, []);
-  useEffect(() => { if (!isGroup) return; (async () => { try { const raw = await AsyncStorage.getItem('@myapp_groups_v1'); const g = raw ? JSON.parse(raw).find(x => x.name === name) : null; if (!g) return; const users = await getAllUsers().catch(() => []); const names = g.members.split(',').map(s => s.trim()).filter(Boolean); setMemberList(names.map((n, i) => { const f = (users || []).find(u => String(u.username || u.name || '').toLowerCase() === n.toLowerCase()) || {}; const ls = f.lastSeen || null; const act = isActiveNow(ls, f.online, null); return { id: f.id || String(i + 1), name: n, username: f.username || '', photo: getPhoto(f), online: act ? 'Active now' : 'Offline', isActive: act }; })); } catch {} })(); }, [name, isGroup]);
+  useEffect(() => { if (!isGroup) return; (async () => { try { const raw = await AsyncStorage.getItem('@myapp_groups_v1'); const g = raw ? JSON.parse(raw).find(x => x.name === name) : null; if (!g) return; const users = await getAllUsers().catch(() => []); const names = g.members.split(',').map(s => s.trim()).filter(Boolean); setMemberList(names.map((n, i) => { const f = (users || []).find(u => String(u.username || u.name || '').toLowerCase() === n.toLowerCase()) || {}; const ls = f.lastSeen || null; const act = isActiveNow(ls, f.online); return { id: f.id || String(i + 1), name: n, username: f.username || '', photo: getPhoto(f), online: act ? 'Active now' : 'Offline', isActive: act }; })); } catch {} })(); }, [name, isGroup]);
 
   const setMuted = async (v) => { setMutedState(v); await AsyncStorage.setItem(`@mute_${otherKeyId}`, v ? '1' : '0'); };
   const setFav = async (v) => { setFavState(v); await AsyncStorage.setItem(`@fav_${otherKeyId}`, v ? '1' : '0'); Alert.alert(v ? 'Added to Favourites' : 'Removed', name); };
-  const updateList = async (lastMsg, unread = 0) => { try { const raw = await AsyncStorage.getItem('@myapp_chats_v1'); const list = raw ? JSON.parse(raw) : []; const idx = list.findIndex(c => c.name.toLowerCase() === name.toLowerCase()); const item = { id: idx >= 0 ? list[idx].id : String(toUserId), userId: String(toUserId), username: toUsername, name, msg: lastMsg, time: fmtTime(Date.now()), unread, online: true, lastSeen: Date.now(), lastMsgAt: Date.now(), photo: otherPhoto, avatar: otherPhoto }; await AsyncStorage.setItem('@myapp_chats_v1', JSON.stringify(idx >= 0 ? [item, ...list.filter((_, i) => i !== idx)] : [item, ...list])); } catch {} };
+  const updateList = async (lastMsg, unread = 0) => { try { const raw = await AsyncStorage.getItem('@myapp_chats_v1'); const list = raw ? JSON.parse(raw) : []; const idx = list.findIndex(c => c.name.toLowerCase() === name.toLowerCase()); const item = { id: idx >= 0 ? list[idx].id : String(toUserId), userId: String(toUserId), username: toUsername, name, msg: lastMsg, time: fmtTime(Date.now()), unread, online: otherOnline, lastSeen: otherLastSeen || Date.now(), lastMsgAt: Date.now(), photo: otherPhoto, avatar: otherPhoto }; await AsyncStorage.setItem('@myapp_chats_v1', JSON.stringify(idx >= 0 ? [item, ...list.filter((_, i) => i !== idx)] : [item, ...list])); } catch {} };
 
   useEffect(() => {
     let poll = null;
@@ -109,14 +104,10 @@ export default function ChatDetail({ navigation, route }) {
         const backend = await getChats(myUsername); const list = Array.isArray(backend) ? backend : (backend?.chats || []);
         const other = otherClean;
         const mine = []; for (const c of list) { if (del.includes(String(c.id))) continue; const f = String(c.from || '').replace(/@/g, '').toLowerCase(), t = String(c.to || '').replace(/@/g, '').toLowerCase(); if ((f === myUsername.toLowerCase() && t === other) || (f === other && t === myUsername.toLowerCase())) {
-          // ✅ FIX - PHOTO backend se bhi lo - Message ke saath senderPhoto aata hai to header photo update karo
           const ph = getPhoto(c) || getPhoto({ photo: c.senderPhoto || c.otherPhoto });
           if (ph && !otherPhoto) setOtherPhoto(ph);
-          // ✅ FIX - BACKEND PRESENCE - getChats me hi otherOnline / otherLastSeen aata hai to wahi lo, alag API ka wait mat karo
-          if (c.otherLastSeen || c.senderLastSeen || c.lastSeen) setOtherLastSeen(Number(c.otherLastSeen || c.senderLastSeen || c.lastSeen));
-          if (c.otherOnline === true || c.senderOnline === true) setOtherOnline(true);
           mine.push({ id: String(c.id), text: c.type === 'image' || c.type === 'video' ? (c.text || '') : await crypt(c.text || c.message || '', myUsername, toUsername, false), me: f === myUsername.toLowerCase(), status: c.seen ? 'seen' : 'sent', seen: !!c.seen, type: c.type || 'text', createdAt: Number(c.createdAt || c.id || Date.now()), image: c.image || c.video || c.media || c.fileUrl || '', video: c.video || '', sharedVideo: c.sharedVideo ? normVideo(c.sharedVideo) : (c.post ? normVideo(c.post) : null), time: fmtTime(c.createdAt) }); } }
-        if (mine.length) { const last = [...mine].sort((a, b) => b.createdAt - a.createdAt)[0]; if (last?.createdAt) { setLastMsgTime(Number(last.createdAt)); if (Date.now() - Number(last.createdAt) < 120000) { setOtherLastSeen(Date.now()); setOtherOnline(true); } } setMessages(prev => { const ids = new Set(prev.map(m => String(m.id))); const fresh = mine.filter(m => !ids.has(String(m.id))); const upd = prev.map(p => { const fd = mine.find(m => String(m.id) === String(p.id)); return fd ? { ...p, ...fd, image: fd.image || p.image, sharedVideo: fd.sharedVideo || p.sharedVideo } : p; }); return sortMsgs(dedupe([...upd, ...fresh])); }); await markSeen(other, myUsername.toLowerCase()); }
+        if (mine.length) { const last = [...mine].sort((a, b) => b.createdAt - a.createdAt)[0]; if (last?.createdAt) { setLastMsgTime(Number(last.createdAt)); } setMessages(prev => { const ids = new Set(prev.map(m => String(m.id))); const fresh = mine.filter(m => !ids.has(String(m.id))); const upd = prev.map(p => { const fd = mine.find(m => String(m.id) === String(p.id)); return fd ? { ...p, ...fd, image: fd.image || p.image, sharedVideo: fd.sharedVideo || p.sharedVideo } : p; }); return sortMsgs(dedupe([...upd, ...fresh])); }); await markSeen(other, myUsername.toLowerCase()); }
       } catch {} setLoaded(true);
     };
     fetchMsgs(false); poll = setInterval(() => fetchMsgs(true), 3000);
@@ -130,10 +121,15 @@ export default function ChatDetail({ navigation, route }) {
   useEffect(() => { if (!loaded) return; const sh = route?.params?.sharedVideo || route?.params?.sharedPost || route?.params?.sendVideo || route?.params?.sharedItem; if (!sh) return; const k = String(sh.id || sh.postId || sh.title || ''); if (sharedAddedRef.current === k) return; sharedAddedRef.current = k; const isLong = String(sh.kind || sh.postType || '').toLowerCase().includes('long'); const v = normVideo({ ...sh, kind: isLong ? 'long' : 'short' }); const msg = { id: `shared-${Date.now()}`, type: isLong ? 'shared-long' : 'shared-short', text: isLong ? 'Long Video' : 'Short Video', time: getTime(), me: true, status: 'sent', seen: false, createdAt: Date.now(), sharedVideo: v }; setMessages(p => sortMsgs([...p, msg])); updateList(v.title, 0); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 150); }, [loaded, route?.params?.sharedVideo]);
   useEffect(() => { const un = navigation.addListener('focus', async () => { const del = await getDelIds(); if (del.length) setMessages(p => p.filter(m => !del.includes(String(m.id)))); }); return un; }, [navigation, loaded]);
 
-  const send = async () => { if (!text.trim() || blocked) return blocked ? Alert.alert('Blocked', `${name} blocked hai`) : null; const t = text.trim(), now = Date.now(); const msg = { id: String(now), text: t, time: getTime(), me: true, status: 'sent', seen: false, createdAt: now }; setMessages(p => sortMsgs([...p, msg])); setText(''); setLastMsgTime(now); setOtherLastSeen(now); updateList(t, 0); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100); try { const enc = await crypt(t, myUsername, toUsername, true); const r = await sendChat({ from: myUsername, to: String(toUsername).replace(/@/g, ''), text: enc, message: enc, type: 'text', createdAt: now, encrypted: true }); const rid = String(r?.message?.id || r?.chat?.id || r?.id || ''); if (rid && rid !== String(now)) setMessages(p => p.map(m => m.id === String(now) ? { ...m, id: rid } : m)); } catch {} try { await notifyMessage({ fromName: me?.name || 'Me', fromUsername: '@' + myUsername, toUsername, toName: name, messageText: 'New message', messageType: 'text', chatName: name, isGroup, from: 'ChatDetail' }); } catch {} };
-  // ✅ FIX - MEDIA - Backend ko image / video / media / fileUrl sab bhejo - Ek bhi miss hua to dusre ko photo nahi dikhegi
-  const sendMedia = async (uri, type) => { const now = Date.now(); const msg = { id: String(now), text: type === 'video' ? 'Video' : 'Photo', image: uri, video: type === 'video' ? uri : '', type, time: getTime(), me: true, status: 'sent', seen: false, createdAt: now }; setMessages(p => sortMsgs([...p, msg])); setLastMsgTime(now); updateList(msg.text, 0); try { await sendChat({ from: myUsername, to: String(toUsername).replace(/@/g, ''), text: msg.text, message: msg.text, type, image: uri, video: type === 'video' ? uri : '', media: uri, fileUrl: uri, createdAt: now }); } catch {} };
-  const pickMedia = async () => { const perm = await ImagePicker.requestMediaLibraryPermissionsAsync(); if (!perm.granted) return Alert.alert('Permission', 'Gallery permission chahiye'); const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.8, videoMaxDuration: 60 }); if (!r.canceled) sendMedia(r.assets[0].uri, r.assets[0].type === 'video' ? 'video' : 'image'); };
+  const send = async () => { if (!text.trim() || blocked) return blocked ? Alert.alert('Blocked', `${name} blocked hai`) : null; const t = text.trim(), now = Date.now(); const msg = { id: String(now), text: t, time: getTime(), me: true, status: 'sent', seen: false, createdAt: now }; setMessages(p => sortMsgs([...p, msg])); setText(''); setLastMsgTime(now); updateList(t, 0); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100); try { const enc = await crypt(t, myUsername, toUsername, true); const r = await sendChat({ from: myUsername, to: String(toUsername).replace(/@/g, ''), text: enc, message: enc, type: 'text', createdAt: now, encrypted: true }); const rid = String(r?.message?.id || r?.chat?.id || r?.id || ''); if (rid && rid !== String(now)) setMessages(p => p.map(m => m.id === String(now) ? { ...m, id: rid } : m)); } catch {} try { await notifyMessage({ fromName: me?.name || 'Me', fromUsername: '@' + myUsername, toUsername, toName: name, messageText: 'New message', messageType: 'text', chatName: name, isGroup, from: 'ChatDetail' }); } catch {} };
+
+  // ✅ LAUNCH FIX - Photo / Video abhi band hai, Next Update me aayega
+  const sendMedia = async (uri, type) => {
+    Alert.alert('Coming Soon 🔥', 'Photo / Video Next Update me aayega.\nAbhi Friends ko bulao aur Chat karo!');
+  };
+  const pickMedia = async () => {
+    Alert.alert('Coming Soon 🔥', 'Photo / Video Next Update me aayega.\nAbhi Friends ko bulao aur Chat karo!', [{ text: 'OK' }, { text: 'Friends Bulao', onPress: () => navigation.navigate('InviteFriends') }]);
+  };
   const doCall = (scr) => { const cl = String(toUsername).replace(/@/g, '').toLowerCase(); if (!cl) return Alert.alert('Call', 'Username nahi mila'); navigation.navigate(scr, { name, username: cl, toUsername: cl, from: myUsername }); };
   const openVideo = (item) => { const v = normVideo(item?.sharedVideo || {}); if (!v || (!v.id && !v.video)) return; if (v.kind === 'long') navigation.navigate('VideoDetail', { post: { ...v, image: v.cover || v.image || '' }, postId: v.id, openPostId: v.id, from: 'ChatDetail' }); else navigation.navigate('Shorts', { initialVideo: { ...v, username: v.username || name }, startIndex: 0, openPostId: v.id, postId: v.id, from: 'ChatDetail' }); };
 

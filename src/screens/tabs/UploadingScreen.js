@@ -4,13 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as FileSystem from 'expo-file-system';
 import { useTheme } from '../../context/ThemeContext';
 import { createPost, saveVideoTags } from '../../api';
 import { getProfile } from '../../ProfileStore';
 
 const { width } = Dimensions.get('window');
 
-// ✅ FIX - Original sabse upar - 1 sec = 2 MB pakka - Baaki sab Next Update me
 const QUALITY_OPTIONS = [
   { id: 'Original', label: 'Original', short: 'Original', mbPerSec: 2, desc: 'Original Quality • 1 sec = 2 MB', icon: 'diamond' },
   { id: '240p', label: '240p', short: '240p', mbPerSec: 0.3, desc: 'Low Data', icon: 'phone-portrait', comingSoon: true },
@@ -30,8 +30,6 @@ const getMe = () => {
   } catch {}
   return { username: 'user', handle: 'user', name: 'User', fullName: 'User', userId: 'user', avatar: null };
 };
-const getMyHandle = () => getMe().username;
-const getMyName = () => getMe().name;
 
 const toText = (v, fallback = '') => {
   if (v === null || v === undefined) return fallback;
@@ -105,7 +103,6 @@ export default function UploadingScreen({ route, navigation }) {
   const [progress, setProgress] = useState(0);
   const [showMenu, setShowMenu] = useState(false);
   const [showQuality, setShowQuality] = useState(false);
-  // ✅ FIX - Default ab Original hai, 1080p nahi - 1 sec = 2 MB
   const [selectedQuality, setSelectedQuality] = useState(QUALITY_OPTIONS[0]);
   const [isUploading, setIsUploading] = useState(false);
   const intervalRef = useRef(null);
@@ -122,7 +119,6 @@ export default function UploadingScreen({ route, navigation }) {
     || 'https://picsum.photos/seed/nexo1/400/600';
   const videoName = cleanCaption && cleanCaption.trim() ? cleanCaption.trim() : 'My Nexo Video';
 
-  // ✅ FIX - Baaki Quality pe click karoge to Next Update wala Alert
   const handleQualityPress = (q) => {
     if (q.comingSoon) {
       Alert.alert('Coming Soon 🚀', `${q.label} quality next update me start hoga.\n\nAbhi ke liye Original quality use karo - 1 sec = 2 MB.`, [{ text: 'OK' }]);
@@ -144,54 +140,78 @@ export default function UploadingScreen({ route, navigation }) {
     return clean;
   };
 
+  // ✅ FIXED - NO Base64 - File URI hi use hoga, OOM crash nahi aayega
   const saveAndGoNext = async () => {
     if (alreadySavedRef.current) return;
     alreadySavedRef.current = true;
-    const cleanSound = getCleanSound();
-    const addedSoundUrl = cleanSound?.url || cleanSound?.uri || paramAddedSoundUrl || paramAddedSoundUri || null;
-    const me = getMe();
-    const myHandle = String(paramUsername || paramHandle || username || me.username || 'user').replace('@','');
-    const myName = String(paramName || paramFullName || paramDisplayName || paramOwnerName || me.name || myHandle || 'User').trim();
-    const myAvatar = paramAvatar || paramPhoto || avatar || me.avatar || 'https://i.pravatar.cc/200?img=12';
-    const myUserId = String(paramUserId || me.userId || myHandle);
-    const postId = paramPostId || `video_${Date.now()}`;
-    const isShort = cleanPostTo === 'Shorts' || cleanPostTo === 'Feed & Shorts' || durationSec <= 60;
-    const postType = isShort ? 'short' : 'long';
-    const newShort = {
-      id: postId, video: videoUri, videoUri: videoUri, caption: videoName, title: videoName, hashtags: hashtags, location: cleanLocation, locationName: cleanLocation,
-      name: myName, fullName: myName, displayName: myName, ownerName: myName,
-      username: myHandle, handle: '@' + myHandle, userId: myUserId,
-      avatar: myAvatar, photo: myAvatar,
-      cover: safeCover, image: safeCover, thumbnail: safeCover,
-      selectedSound: cleanSound, addedSound: cleanSound,
-      addedSoundUrl, addedSoundUri: addedSoundUrl,
-      addedSoundTitle: cleanSound?.title || cleanSound?.name || '',
-      addedSoundArtist: cleanSound?.artist || '',
-      needLoop: cleanSound?.needLoop ?? true,
-      loopCount: cleanSound?.loopCount ?? 1,
-      originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
-      likes: 0, comments: 0, shares: 0, durationSec,
-    };
-    const nextParams = {
-      postId, cover: safeCover, thumbnail: safeCover, caption: videoName, videoUri, location: cleanLocation, locationName: cleanLocation,
-      selectedSound: cleanSound, addedSound: cleanSound,
-      addedSoundUrl, addedSoundUri: addedSoundUrl,
-      addedSoundTitle: cleanSound?.title || '',
-      addedSoundArtist: cleanSound?.artist || '',
-      needLoop: cleanSound?.needLoop ?? true,
-      loopCount: cleanSound?.loopCount ?? 1,
-      originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
-      selectedQuality: { ...selectedQuality, short: shortQuality, label: selectedQuality.label }, totalMB, newVideo: { ...newShort },
-      hashtags, taggedPeople, audience: cleanAudience, postTo: cleanPostTo, allowComments, allowDuet, durationSec,
-      name: myName, fullName: myName, displayName: myName, ownerName: myName, username: myHandle, handle: '@' + myHandle, userId: myUserId, avatar: myAvatar, photo: myAvatar,
-    };
     try {
+      // 1. Size check - bina file ko memory me laaye
+      if (videoUri && !String(videoUri).startsWith('http')) {
+        try {
+          const info = await FileSystem.getInfoAsync(videoUri).catch(() => null);
+          if (info?.size && info.size > 50 * 1024 * 1024) {
+            alreadySavedRef.current = false;
+            setIsUploading(false); setProgress(0);
+            Alert.alert('Video bada hai', '50MB se chhota video banao.');
+            return;
+          }
+        } catch {}
+      }
+
+      // 2. FIX: Base64 mat banao, seedha original file uri rakho
+      const finalVideoUri = videoUri || '';
+      setProgress(30);
+
+      const cleanSound = getCleanSound();
+      const addedSoundUrl = cleanSound?.url || cleanSound?.uri || paramAddedSoundUrl || paramAddedSoundUri || null;
+      const me = getMe();
+      const myHandle = String(paramUsername || paramHandle || username || me.username || 'user').replace('@','');
+      const myName = String(paramName || paramFullName || paramDisplayName || paramOwnerName || me.name || myHandle || 'User').trim();
+      const myAvatar = paramAvatar || paramPhoto || avatar || me.avatar || 'https://i.pravatar.cc/200?img=12';
+      const myUserId = String(paramUserId || me.userId || myHandle);
+      const postId = paramPostId || `video_${Date.now()}`;
+      const isShort = cleanPostTo === 'Shorts' || cleanPostTo === 'Feed & Shorts' || durationSec <= 60;
+      const postType = isShort ? 'short' : 'long';
+
+      // Sound logic FIX: Agar Added Sound hai aur Original Muted hai, to player ko pata chalega
+      const finalOriginalMuted = cleanSound ? isOriginalMuted : isOriginalMuted;
+      const finalAddedMuted = cleanSound ? isAddedMuted : true;
+
+      const newShort = {
+        id: postId, video: finalVideoUri, videoUri: finalVideoUri, videoUrl: finalVideoUri, caption: videoName, title: videoName, hashtags: hashtags, location: cleanLocation, locationName: cleanLocation,
+        name: myName, fullName: myName, displayName: myName, ownerName: myName,
+        username: myHandle, handle: '@' + myHandle, userId: myUserId,
+        avatar: myAvatar, photo: myAvatar,
+        cover: safeCover, image: safeCover, thumbnail: safeCover,
+        selectedSound: cleanSound, addedSound: cleanSound,
+        addedSoundUrl, addedSoundUri: addedSoundUrl,
+        addedSoundTitle: cleanSound?.title || cleanSound?.name || '',
+        addedSoundArtist: cleanSound?.artist || '',
+        needLoop: cleanSound?.needLoop ?? true,
+        loopCount: cleanSound?.loopCount ?? 1,
+        originalVol, addedVol, isOriginalMuted: finalOriginalMuted, isAddedMuted: finalAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
+        likes: 0, comments: 0, shares: 0, durationSec,
+      };
+      const nextParams = {
+        postId, cover: safeCover, thumbnail: safeCover, caption: videoName, videoUri: finalVideoUri, location: cleanLocation, locationName: cleanLocation,
+        selectedSound: cleanSound, addedSound: cleanSound,
+        addedSoundUrl, addedSoundUri: addedSoundUrl,
+        addedSoundTitle: cleanSound?.title || '',
+        addedSoundArtist: cleanSound?.artist || '',
+        needLoop: cleanSound?.needLoop ?? true,
+        loopCount: cleanSound?.loopCount ?? 1,
+        originalVol, addedVol, isOriginalMuted: finalOriginalMuted, isAddedMuted: finalAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
+        selectedQuality: { ...selectedQuality, short: shortQuality, label: selectedQuality.label }, totalMB, newVideo: { ...newShort },
+        hashtags, taggedPeople, audience: cleanAudience, postTo: cleanPostTo, allowComments, allowDuet, durationSec,
+        name: myName, fullName: myName, displayName: myName, ownerName: myName, username: myHandle, handle: '@' + myHandle, userId: myUserId, avatar: myAvatar, photo: myAvatar,
+      };
+      setProgress(60);
       const res = await createPost({
         id: postId, type: postType,
         title: videoName, desc: videoName, caption: videoName,
         name: myName, handle: '@' + myHandle, username: myHandle,
         image: safeCover, cover: safeCover, thumbnail: safeCover,
-        video: videoUri || '', videoUrl: videoUri || '', videoUri: videoUri || '',
+        video: finalVideoUri || '', videoUrl: finalVideoUri || '', videoUri: finalVideoUri || '',
         hashtags: hashtags || [], location: cleanLocation || null, locationName: cleanLocation || null, taggedPeople: taggedPeople || [],
         audience: cleanAudience, postTo: cleanPostTo, allowComments, allowDuet, durationSec,
         selectedSound: cleanSound, addedSound: cleanSound,
@@ -200,38 +220,46 @@ export default function UploadingScreen({ route, navigation }) {
         addedSoundArtist: cleanSound?.artist || '',
         needLoop: cleanSound?.needLoop ?? true,
         loopCount: cleanSound?.loopCount ?? 1,
-        originalVol, addedVol, isOriginalMuted, isAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
+        originalVol, addedVol, isOriginalMuted: finalOriginalMuted, isAddedMuted: finalAddedMuted, filter: cleanFilter, effect: cleanEffect, texts,
       });
       const finalPostId = res?.post?.id || postId;
       if (taggedPeople?.length > 0) {
         try { await saveVideoTags(finalPostId, taggedPeople, myHandle, videoName); } catch {}
       }
-      const old = await AsyncStorage.getItem('NEXO_UPLOADED_SHORTS');
-      const list = old ? JSON.parse(old) : [];
-      const cleanedList = list.map(p => ({ ...p, location: getLocationName(p?.location || p?.locationName) || p?.locationName || null, locationName: getLocationName(p?.location || p?.locationName) || null, filter: toText(p?.filter, 'normal'), effect: toText(p?.effect, 'none') }));
-      const exists = cleanedList.some(v => String(v.id) === String(finalPostId) || (v.video === videoUri && v.caption === videoName));
-      if (!exists) {
-        await AsyncStorage.setItem('NEXO_UPLOADED_SHORTS', JSON.stringify([{ ...newShort, id: finalPostId }, ...cleanedList]));
-      } else {
-        await AsyncStorage.setItem('NEXO_UPLOADED_SHORTS', JSON.stringify(cleanedList));
-      }
+      // FIX: AsyncStorage me bada data mat dalo, sirf uri rakho. Purana bada data saaf karo.
+      try {
+        const old = await AsyncStorage.getItem('NEXO_UPLOADED_SHORTS');
+        const list = old ? JSON.parse(old) : [];
+        const cleanedList = list
+          .filter(p => p && typeof p.video === 'string' && !p.video.startsWith('data:'))
+          .map(p => ({ ...p, location: getLocationName(p?.location || p?.locationName) || p?.locationName || null, locationName: getLocationName(p?.location || p?.locationName) || null, filter: toText(p?.filter, 'normal'), effect: toText(p?.effect, 'none') }))
+          .slice(0, 20);
+        const exists = cleanedList.some(v => String(v.id) === String(finalPostId));
+        if (!exists) {
+          await AsyncStorage.setItem('NEXO_UPLOADED_SHORTS', JSON.stringify([{ ...newShort, id: finalPostId }, ...cleanedList]));
+        } else {
+          await AsyncStorage.setItem('NEXO_UPLOADED_SHORTS', JSON.stringify(cleanedList));
+        }
+      } catch {}
+      setProgress(100);
       navigation.replace('UploadSuccess', { ...nextParams, postId: finalPostId, newVideo: { ...newShort, id: finalPostId } });
     } catch (e) {
-      navigation.replace('UploadSuccess', { ...nextParams, postId, newVideo: newShort });
+      alreadySavedRef.current = false;
+      setIsUploading(false); setProgress(0);
+      Alert.alert('Upload fail', 'Dobara try karo - Chhota video post karo');
     }
   };
 
+  const handleStartUpload = async () => {
+    if (isUploading) return;
+    setIsUploading(true);
+    setProgress(5);
+    await saveAndGoNext();
+  };
+
   useEffect(() => {
-    if (!isUploading || showQuality) return;
-    const speedFactor = selectedQuality.id === '4K' ? 1.5 : selectedQuality.id === '240p' ? 0.6 : 1;
-    intervalRef.current = setInterval(() => {
-      setProgress(p => {
-        if (p >= 100) { clearInterval(intervalRef.current); setTimeout(() => { saveAndGoNext(); }, 600); return 100; }
-        return p + Math.random() * 2.5 + 0.8 / speedFactor;
-      });
-    }, 120);
-    return () => clearInterval(intervalRef.current);
-  }, [selectedQuality, isUploading, showQuality]);
+    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
+  }, []);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
@@ -266,7 +294,7 @@ export default function UploadingScreen({ route, navigation }) {
             ) : (
               <Text style={{ color: DS.sub, fontSize: 12, marginTop: 8 }}>Original Sound</Text>
             )}
-            <Pressable style={[styles.startBtn, { backgroundColor: DS.purple }]} onPress={() => setIsUploading(true)}>
+            <Pressable style={[styles.startBtn, { backgroundColor: DS.purple }]} onPress={handleStartUpload}>
               <Text style={styles.startText} numberOfLines={1}>Start Uploading - {shortQuality}</Text>
             </Pressable>
             <Pressable style={[styles.qSelectBtn, { backgroundColor: DS.card2, borderColor: DS.border }]} onPress={() => setShowQuality(true)}>
@@ -310,7 +338,6 @@ export default function UploadingScreen({ route, navigation }) {
         </Pressable>
       </Modal>
 
-      {/* ✅ FIX - Quality Modal - Done button Back button ke andar nahi jayega */}
       <Modal visible={showQuality} transparent animationType="slide" onRequestClose={() => setShowQuality(false)}>
         <View style={styles.modalBg2}>
           <View style={[styles.qualityBox, { backgroundColor: DS.card }]}>
@@ -334,7 +361,7 @@ export default function UploadingScreen({ route, navigation }) {
                 );
               })}
             </ScrollView>
-            <Pressable style={[styles.doneBtn, { backgroundColor: DS.purple }]} onPress={() => { setShowQuality(false); setIsUploading(true); }}><Text style={styles.doneText}>Apply & Start Upload</Text></Pressable>
+            <Pressable style={[styles.doneBtn, { backgroundColor: DS.purple }]} onPress={() => { setShowQuality(false); handleStartUpload(); }}><Text style={styles.doneText}>Apply & Start Upload</Text></Pressable>
             <View style={styles.modalBottomSpacer} />
           </View>
         </View>
@@ -372,7 +399,6 @@ const styles = StyleSheet.create({
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderBottomWidth: 0.5 },
   menuText: { fontSize: 14, fontWeight: '500' },
   menuSub: { fontSize: 11 },
-  // ✅ FIX - Quality Modal - Neeche 56px padding + 20px spacer = Done button Back button se 20px upar
   modalBg2: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end', paddingBottom: 56 },
   qualityBox: { borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '80%', padding: 16, paddingBottom: 16 },
   modalBottomSpacer: { height: 20 },
