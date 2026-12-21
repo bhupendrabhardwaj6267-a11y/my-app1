@@ -20,7 +20,10 @@ const fmt = (n) => { const v = Number(n || 0); if (v < 1000) return String(v); i
 const timeAgo = (t) => { if (!t) return ''; const d = Date.now() - Number(t); if (d < 60000) return 'Just now'; if (d < 3600000) return `${Math.floor(d / 60000)} min ago`; if (d < 86400000) return `${Math.floor(d / 3600000)} hr ago`; const day = Math.floor(d / 86400000); if (day === 1) return 'Yesterday'; if (day < 7) return `${day} days ago`; return new Date(Number(t)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const fmtTime = (t) => { if (!t) return 'Now'; const d = new Date(Number(t)); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, '0'); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; const s = `${h}:${m} ${ap}`; const n = new Date(); if (d.toDateString() === n.toDateString()) return s; const y = new Date(n); y.setDate(n.getDate() - 1); return d.toDateString() === y.toDateString() ? 'Yesterday' : s; };
 const sortMsgs = (l) => [...(l || [])].sort((a, b) => Number(a.createdAt || a.id || 0) - Number(b.createdAt || b.id || 0));
-const dedupe = (l) => { const s = new Set(), o = []; for (const m of l || []) { if (m?.id && s.has('ID_' + m.id)) continue; if (m?.id) s.add('ID_' + m.id); o.push(m); } return o; };
+
+// ✅ FIX 1 - Dedupe ab sirf id se nahi, sharedVideo ki id se bhi check karega
+// Ek hi video 2 baar aaye to ek hi rakhega
+const dedupe = (l) => { const s = new Set(), o = []; for (const m of l || []) { if (m?.id && s.has('ID_' + m.id)) continue; if (m?.id) s.add('ID_' + m.id); const svId = m?.sharedVideo?.id || m?.sharedVideo?.postId || ''; if (svId && (m.type === 'shared-short' || m.type === 'shared-long')) { if (s.has('SHARED_' + svId)) continue; s.add('SHARED_' + svId); } o.push(m); } return o; };
 const normVideo = (s) => { if (!s) return null; const snd = s.selectedSound || s.addedSound || s.sound || null; const url = snd?.url || snd?.uri || s.addedSoundUrl || s.soundUrl || null; const sel = snd && url ? { ...snd, url, uri: url, title: snd.title || snd.name || 'Added Sound' } : null; return { ...s, id: s.id || s.postId || '', postId: s.postId || s.id || '', kind: s.kind || s.postType || 'short', title: s.title || s.caption || 'Short Video', caption: s.caption || s.title || '', video: s.video || s.videoUrl || '', cover: s.cover || s.image || s.thumbnail || '', likes: Number(s.likes ?? s.likeCount ?? 0), comments: Number(s.comments ?? s.commentCount ?? 0), views: Number(s.views ?? s.viewCount ?? 0), duration: s.duration ?? '', username: s.username || s.owner || '', name: s.name || s.username || '', avatar: s.avatar || s.photo || '', selectedSound: sel, addedSound: sel, needLoop: sel?.needLoop ?? true, originalVol: s.originalVol ?? 100, addedVol: s.addedVol ?? 100, filter: s.filter || 'normal', texts: s.texts || [] }; };
 const toHex = (b) => Array.from(b).map(x => x.toString(16).padStart(2, '0')).join('');
 const hexToBytes = (h) => { const o = new Uint8Array(h.length / 2); for (let i = 0; i < o.length; i++) o[i] = parseInt(h.substr(i * 2, 2), 16); return o; };
@@ -107,7 +110,15 @@ export default function ChatDetail({ navigation, route }) {
           const ph = getPhoto(c) || getPhoto({ photo: c.senderPhoto || c.otherPhoto });
           if (ph && !otherPhoto) setOtherPhoto(ph);
           mine.push({ id: String(c.id), text: c.type === 'image' || c.type === 'video' ? (c.text || '') : await crypt(c.text || c.message || '', myUsername, toUsername, false), me: f === myUsername.toLowerCase(), status: c.seen ? 'seen' : 'sent', seen: !!c.seen, type: c.type || 'text', createdAt: Number(c.createdAt || c.id || Date.now()), image: c.image || c.video || c.media || c.fileUrl || '', video: c.video || '', sharedVideo: c.sharedVideo ? normVideo(c.sharedVideo) : (c.post ? normVideo(c.post) : null), time: fmtTime(c.createdAt) }); } }
-        if (mine.length) { const last = [...mine].sort((a, b) => b.createdAt - a.createdAt)[0]; if (last?.createdAt) { setLastMsgTime(Number(last.createdAt)); } setMessages(prev => { const ids = new Set(prev.map(m => String(m.id))); const fresh = mine.filter(m => !ids.has(String(m.id))); const upd = prev.map(p => { const fd = mine.find(m => String(m.id) === String(p.id)); return fd ? { ...p, ...fd, image: fd.image || p.image, sharedVideo: fd.sharedVideo || p.sharedVideo } : p; }); return sortMsgs(dedupe([...upd, ...fresh])); }); await markSeen(other, myUsername.toLowerCase()); }
+        if (mine.length) { const last = [...mine].sort((a, b) => b.createdAt - a.createdAt)[0]; if (last?.createdAt) { setLastMsgTime(Number(last.createdAt)); } setMessages(prev => {
+          // ✅ FIX 2 - Backend me wahi video aa gaya to nakli shared- wala hata do
+          const backendSharedIds = new Set(mine.filter(m => m.sharedVideo?.id).map(m => String(m.sharedVideo.id)));
+          const cleanedPrev = prev.filter(p => {
+            if (String(p.id || '').startsWith('shared-') && p.sharedVideo?.id && backendSharedIds.has(String(p.sharedVideo.id))) return false;
+            return true;
+          });
+          const ids = new Set(cleanedPrev.map(m => String(m.id))); const fresh = mine.filter(m => !ids.has(String(m.id))); const upd = cleanedPrev.map(p => { const fd = mine.find(m => String(m.id) === String(p.id)); return fd ? { ...p, ...fd, image: fd.image || p.image, sharedVideo: fd.sharedVideo || p.sharedVideo } : p; }); return sortMsgs(dedupe([...upd, ...fresh]));
+        }); await markSeen(other, myUsername.toLowerCase()); }
       } catch {} setLoaded(true);
     };
     fetchMsgs(false); poll = setInterval(() => fetchMsgs(true), 3000);
@@ -118,12 +129,21 @@ export default function ChatDetail({ navigation, route }) {
   const getTime = () => { const n = new Date(); let h = n.getHours(); const m = String(n.getMinutes()).padStart(2, '0'); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return `${h}:${m} ${ap}`; };
   const toggleSelect = (id) => setSelected(p => p.includes(id) ? p.filter(x => x !== id) : p.length >= MAX_SELECT ? (Alert.alert('Limit', 'Sirf 50 tak select'), p) : [...p, id]);
   const onDeleteSelected = () => { if (!selected.length) return; navigation.navigate('DeleteChat', { name, count: selected.length, messageIds: [...selected], toUsername: String(toUsername).replace(/@/g, ''), username: String(toUsername).replace(/@/g, '') }); setTimeout(() => setSelected([]), 500); };
-  useEffect(() => { if (!loaded) return; const sh = route?.params?.sharedVideo || route?.params?.sharedPost || route?.params?.sendVideo || route?.params?.sharedItem; if (!sh) return; const k = String(sh.id || sh.postId || sh.title || ''); if (sharedAddedRef.current === k) return; sharedAddedRef.current = k; const isLong = String(sh.kind || sh.postType || '').toLowerCase().includes('long'); const v = normVideo({ ...sh, kind: isLong ? 'long' : 'short' }); const msg = { id: `shared-${Date.now()}`, type: isLong ? 'shared-long' : 'shared-short', text: isLong ? 'Long Video' : 'Short Video', time: getTime(), me: true, status: 'sent', seen: false, createdAt: Date.now(), sharedVideo: v }; setMessages(p => sortMsgs([...p, msg])); updateList(v.title, 0); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 150); }, [loaded, route?.params?.sharedVideo]);
+
+  // ✅ FIX 3 - Shared video ab double add nahi hoga - pehle check karega ki wahi video pehle se hai ya nahi
+  useEffect(() => { if (!loaded) return; const sh = route?.params?.sharedVideo || route?.params?.sharedPost || route?.params?.sendVideo || route?.params?.sharedItem; if (!sh) return; const k = String(sh.id || sh.postId || sh.title || ''); if (sharedAddedRef.current === k) return; sharedAddedRef.current = k; const isLong = String(sh.kind || sh.postType || '').toLowerCase().includes('long'); const v = normVideo({ ...sh, kind: isLong ? 'long' : 'short' });
+    setMessages(p => {
+      const already = p.some(m => String(m.sharedVideo?.id || '') === String(v.id) && (m.type === 'shared-short' || m.type === 'shared-long'));
+      if (already) return p;
+      const msg = { id: `shared-${Date.now()}`, type: isLong ? 'shared-long' : 'shared-short', text: isLong ? 'Long Video' : 'Short Video', time: getTime(), me: true, status: 'sent', seen: false, createdAt: Date.now(), sharedVideo: v };
+      return sortMsgs(dedupe([...p, msg]));
+    });
+    updateList(v.title, 0); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 150);
+  }, [loaded, route?.params?.sharedVideo]);
   useEffect(() => { const un = navigation.addListener('focus', async () => { const del = await getDelIds(); if (del.length) setMessages(p => p.filter(m => !del.includes(String(m.id)))); }); return un; }, [navigation, loaded]);
 
   const send = async () => { if (!text.trim() || blocked) return blocked ? Alert.alert('Blocked', `${name} blocked hai`) : null; const t = text.trim(), now = Date.now(); const msg = { id: String(now), text: t, time: getTime(), me: true, status: 'sent', seen: false, createdAt: now }; setMessages(p => sortMsgs([...p, msg])); setText(''); setLastMsgTime(now); updateList(t, 0); setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100); try { const enc = await crypt(t, myUsername, toUsername, true); const r = await sendChat({ from: myUsername, to: String(toUsername).replace(/@/g, ''), text: enc, message: enc, type: 'text', createdAt: now, encrypted: true }); const rid = String(r?.message?.id || r?.chat?.id || r?.id || ''); if (rid && rid !== String(now)) setMessages(p => p.map(m => m.id === String(now) ? { ...m, id: rid } : m)); } catch {} try { await notifyMessage({ fromName: me?.name || 'Me', fromUsername: '@' + myUsername, toUsername, toName: name, messageText: 'New message', messageType: 'text', chatName: name, isGroup, from: 'ChatDetail' }); } catch {} };
 
-  // ✅ LAUNCH FIX - Photo / Video abhi band hai, Next Update me aayega
   const sendMedia = async (uri, type) => {
     Alert.alert('Coming Soon 🔥', 'Photo / Video Next Update me aayega.\nAbhi Friends ko bulao aur Chat karo!');
   };

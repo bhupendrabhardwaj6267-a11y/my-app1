@@ -51,7 +51,8 @@ const normalizeFilterEffect = (v, fallback) => {
 
 const normalizeSound = (src) => {
   if (!src) return null;
-  if (typeof src === 'string') return { id: src, title: src, name: src, artist: '', url: '', uri: '', cover: '', source: '', needLoop: true, loopCount: 1, durationSec: 30, duration: '', videoDuration: 0 };
+  // ✅ FIX 3 - agar sound string me aaye to usko hi URL maan lo, warna URL khaali ho jata tha aur added sound gayab ho jata tha
+  if (typeof src === 'string') return { id: src, title: src, name: src, artist: '', url: src, uri: src, cover: '', source: '', needLoop: true, loopCount: 1, durationSec: 30, duration: '', videoDuration: 0 };
   const url = src.url || src.uri || '';
   return {
     id: src.id || url || src.title || src.name || '',
@@ -88,7 +89,8 @@ export default function UploadDetailsScreen({ route, navigation }) {
     sub: themeC?.subText ?? themeC?.sub ?? '#9C9CA8',
   };
 
-  const { videoUri: initialVideoUri, selectedSound: paramSound, originalVol: paramOriginalVol, addedVol: paramAddedVol, isOriginalMuted: paramOriginalMuted, isAddedMuted: paramAddedMuted, filter: paramFilter, effect: paramEffect, texts: paramTexts, cover: paramCover, thumbnail: paramThumb, durationSec: paramDurationSec } = route.params || {};
+  // ✅ FIX 1 - CaptionScreen videoDuration bhejta hai, durationSec nahi. Dono pakad liye, warna video 8 sec ka hoke bhi 12 sec samjha jata tha
+  const { videoUri: initialVideoUri, selectedSound: paramSound, originalVol: paramOriginalVol, addedVol: paramAddedVol, isOriginalMuted: paramOriginalMuted, isAddedMuted: paramAddedMuted, filter: paramFilter, effect: paramEffect, texts: paramTexts, cover: paramCover, thumbnail: paramThumb, durationSec: paramDurationSec, videoDuration: paramVideoDuration, duration: paramDuration } = route.params || {};
 
   const [savedVideoUri, setSavedVideoUri] = useState(initialVideoUri || '');
   const [savedCover, setSavedCover] = useState(paramCover || paramThumb || '');
@@ -142,7 +144,7 @@ export default function UploadDetailsScreen({ route, navigation }) {
       if (!safeVideoUri || !isVideo) return;
       if (paramCover || paramThumb || savedCover) return;
       try {
-        const totalMs = (paramDurationSec || durationSec || 12) * 1000;
+        const totalMs = (paramDurationSec || paramVideoDuration || paramDuration || durationSec || 12) * 1000;
         const randomTime = Math.floor(Math.random() * Math.max(500, totalMs - 500));
         const { uri } = await VideoThumbnails.getThumbnailAsync(safeVideoUri, { time: randomTime, quality: 0.8 });
         if (alive && uri) setAutoThumb(uri);
@@ -177,13 +179,15 @@ export default function UploadDetailsScreen({ route, navigation }) {
     if (paramFilter) setFilter(normalizeFilterEffect(paramFilter, 'normal'));
     if (paramEffect) setEffect(normalizeFilterEffect(paramEffect, 'none'));
     if (paramTexts) setTexts(paramTexts);
-    if (paramDurationSec !== undefined && paramDurationSec) {
-      const sec = Math.floor(Number(paramDurationSec) || 12);
+    // ✅ FIX 1 - videoDuration / duration / durationSec - teeno me se jo aaye wahi video ka asli duration hai
+    const incomingDur = paramVideoDuration ?? paramDuration ?? paramDurationSec;
+    if (incomingDur !== undefined && incomingDur) {
+      const sec = Math.floor(Number(incomingDur) || 12);
       setDurationSec(sec);
       const m = Math.floor(sec / 60); const s = sec % 60;
       setDuration(`${m}:${s < 10 ? '0' + s : s}`);
     }
-  }, [paramSound, paramOriginalVol, paramAddedVol, paramOriginalMuted, paramAddedMuted, paramFilter, paramEffect, paramTexts, paramDurationSec]);
+  }, [paramSound, paramOriginalVol, paramAddedVol, paramOriginalMuted, paramAddedMuted, paramFilter, paramEffect, paramTexts, paramDurationSec, paramVideoDuration, paramDuration]);
 
   useFocusEffect(useCallback(() => {
     const p = route.params || {};
@@ -214,6 +218,14 @@ export default function UploadDetailsScreen({ route, navigation }) {
     if (p.selectedHashtag) setSelectedHashtags([p.selectedHashtag]);
     if (p.audience) setAudience(toText(p.audience, 'Public'));
     if (p.postTo) setPostTo(toText(p.postTo, 'Feed'));
+    // ✅ FIX 1 - wapas aane pe bhi videoDuration na khoye
+    const backDur = p.videoDuration ?? p.duration ?? p.durationSec;
+    if (backDur) {
+      const sec = Math.floor(Number(backDur) || 12);
+      setDurationSec(sec);
+      const m = Math.floor(sec / 60); const s = sec % 60;
+      setDuration(`${m}:${s < 10 ? '0' + s : s}`);
+    }
   }, [route.params]));
 
   const handleUploadPress = () => {
@@ -236,6 +248,10 @@ export default function UploadDetailsScreen({ route, navigation }) {
       locationName: locationName || null,
       taggedPeople,
       audience: audienceText, postTo: postToText, allowComments, allowDuet, durationSec,
+      // ✅ FIX 1 + FIX 2 - Shorts ko duration aur type dono sahi jayenge, warna ShortsScreen isko Shorts samjhega hi nahi
+      duration: durationSec,
+      videoDuration: durationSec,
+      type: postToText.toLowerCase().includes('short') ? 'short' : 'short',
       selectedSound: cleanSound,
       addedSound: cleanSound,
       addedSoundUrl: cleanSound?.url || cleanSound?.uri || null,
@@ -271,6 +287,8 @@ export default function UploadDetailsScreen({ route, navigation }) {
     selectedHashtags, selectedLocation, taggedPeople,
     audience: audienceText, postTo: postToText, allowComments, allowDuet,
     durationSec,
+    duration: durationSec,
+    videoDuration: durationSec,
   });
 
   const goToAddSound = () => {

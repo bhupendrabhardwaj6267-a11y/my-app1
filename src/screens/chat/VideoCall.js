@@ -1,28 +1,32 @@
-// src/screens/call/VideoCall.js - FINAL - CUT FIX + PREMIUM UI + POLLING FIX
+// src/screens/call/VideoCall.js - FINAL - REAL WEBRTC VIDEO CALL
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, PanResponder, Alert, Vibration } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Audio } from 'expo-audio';
+import { mediaDevices, RTCPeerConnection, RTCView, RTCSessionDescription, RTCIceCandidate } from 'react-native-webrtc';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { startCall, getCallStatus, acceptCall, endCallApi } from '../../api';
+import { startCall, getCallStatus, acceptCall, endCallApi, sendSignal, getSignals } from '../../api';
 import { getProfile } from '../../ProfileStore';
 
 const { width: W, height: H } = Dimensions.get('window');
+
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ]
+};
 
 export default function VideoCall({ navigation, route }) {
   const name = route?.params?.name || 'NEXO User';
   const toUsername = String(route?.params?.username || route?.params?.toUsername || route?.params?.handle || route?.params?.name || '').replace(/@/g, '').toLowerCase();
   const fromUsername = String(route?.params?.from || route?.params?.fromUsername || route?.params?.caller || '').replace(/@/g, '').toLowerCase();
   const incomingCallId = route?.params?.callId || null;
-  const isIncomingCall = !!incomingCallId || route?.params?.incoming === true || route?.params?.isIncoming === true;
+  const isIncomingCall = !!incomingCallId || route?.params?.incoming === true;
   const initial = name?.charAt(0)?.toUpperCase() || 'N';
 
   const myProfile = (() => { try { return getProfile(); } catch { return {}; } })();
   const myUsername = String(myProfile?.username || myProfile?.handle || 'me').replace(/@/g, '').toLowerCase();
 
-  const [permission, requestPermission] = useCameraPermissions();
-  const askedRef = useRef(false);
   const [phase, setPhase] = useState(isIncomingCall ? 'incoming' : 'calling');
   const [sec, setSec] = useState(0);
   const [micOn, setMicOn] = useState(true);
@@ -30,16 +34,50 @@ export default function VideoCall({ navigation, route }) {
   const [speakerOn, setSpeakerOn] = useState(true);
   const [facing, setFacing] = useState('front');
   const [callId, setCallId] = useState(incomingCallId);
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
   const pollRef = useRef(null);
+  const signalSeenRef = useRef(new Set());
   const ringStartedRef = useRef(false);
   const endedRef = useRef(false);
+  const callIdRef = useRef(incomingCallId);
+  callIdRef.current = callId;
 
-  useEffect(() => {
-    if (permission && !permission.granted && !askedRef.current) {
-      askedRef.current = true;
-      requestPermission();
-    }
-  }, [permission, requestPermission]);
+  // --- LOCAL CAMERA + MIC ---
+  const getLocalStream = async () => {
+    if (localStreamRef.current) return localStreamRef.current;
+    const stream = await mediaDevices.getUserMedia({ audio: true, video: { facingMode: 'user', width: 720, height: 1280 } });
+    localStreamRef.current = stream;
+    setLocalStream(stream);
+    return stream;
+  };
+
+  const createPC = async (id) => {
+    if (pcRef.current) return pcRef.current;
+    const pc = new RTCPeerConnection(ICE_SERVERS);
+    pcRef.current = pc;
+
+    const stream = await getLocalStream();
+    stream.getTracks().forEach(t => pc.addTrack(t, stream));
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate && id) sendSignal(id, 'ice', e.candidate).catch(() => {});
+    };
+    pc.ontrack = (e) => {
+      if (e.streams && e.streams[0]) setRemoteStream(e.streams[0]);
+    };
+    return pc;
+  };
+
+  const closePC = () => {
+    try { pcRef.current?.close(); } catch {}
+    pcRef.current = null;
+    try { localStreamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
+    localStreamRef.current = null;
+  };
 
   const saveCallLog = async (status, duration) => {
     try {
@@ -50,16 +88,9 @@ export default function VideoCall({ navigation, route }) {
     } catch {}
   };
 
-  const setupCallAudio = async () => {
-    try { await Audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: true, shouldRouteThroughEarpiece: !speakerOn }); } catch {}
-  };
-
-  useEffect(() => { if (phase !== 'connected') return; setupCallAudio(); }, [micOn, phase, speakerOn]);
-
   const startRing = async () => {
     if (ringStartedRef.current) return;
     ringStartedRef.current = true;
-    try { await Audio.setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }); } catch {}
     try { Vibration.vibrate([0, 1000, 400, 1000, 400, 1000], true); } catch {}
   };
   const stopRing = async () => { ringStartedRef.current = false; try { Vibration.cancel(); } catch {} };
@@ -68,47 +99,70 @@ export default function VideoCall({ navigation, route }) {
     if (endedRef.current) return;
     endedRef.current = true;
     if (pollRef.current) clearInterval(pollRef.current);
-    stopRing();
+    stopRing(); closePC();
     navigation?.goBack?.();
   };
 
-  // ✅ FIX 1 - AudioCall jaisa hi polling, Connected ke baad bhi band nahi hoga
-  const startPolling = (id) => {
+  // --- SIGNAL POLLING : OFFER / ANSWER / ICE ---
+  const startSignalPolling = (id, isCaller) => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       if (endedRef.current) return;
       try {
+        // 1. Call Status check
         const s = await getCallStatus(id);
         const st = s?.call?.status;
-        if (st === 'connected') {
-          await stopRing(); await setupCallAudio(); setPhase('connected');
-          // ❌ Yahan clearInterval MAT karo
-        }
         if (st === 'rejected' || st === 'ended') {
           await stopRing(); clearInterval(pollRef.current);
           await saveCallLog('missed', '0:00');
-          Alert.alert('Call', st === 'rejected' ? 'Call reject ho gaya' : 'Dusre ne call kaat diya', [{ text: 'OK', onPress: () => safeGoBack() }]);
-          setTimeout(() => safeGoBack(), 1000);
+          Alert.alert('Call', st === 'rejected' ? 'Call reject ho gaya' : 'Dusre ne call kaat diya');
+          setTimeout(() => safeGoBack(), 800);
+          return;
+        }
+        if (st === 'connected') { await stopRing(); setPhase('connected'); }
+
+        // 2. Signals check
+        const res = await getSignals(id);
+        const signals = res?.signals || [];
+        for (const sig of signals) {
+          const key = sig._id || sig.id || JSON.stringify(sig);
+          if (signalSeenRef.current.has(key)) continue;
+          signalSeenRef.current.add(key);
+          if (sig.from === myUsername) continue; // apna signal skip
+
+          const pc = pcRef.current;
+          if (!pc) continue;
+
+          if (sig.type === 'offer' && !isCaller) {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await sendSignal(id, 'answer', answer);
+            await stopRing(); setPhase('connected');
+          }
+          if (sig.type === 'answer' && isCaller) {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+            await stopRing(); setPhase('connected');
+          }
+          if (sig.type === 'ice' && sig.data) {
+            try { await pc.addIceCandidate(new RTCIceCandidate(sig.data)); } catch {}
+          }
         }
       } catch {}
-    }, 2000);
+    }, 1500);
   };
 
-  // ✅ FIX 2 - Caller + Receiver dono ke liye ek hi init
+  // --- INIT CALL ---
   useEffect(() => {
     let alive = true;
     let timeoutTimer = null;
     const init = async () => {
       if (isIncomingCall) {
         startRing();
-        if (incomingCallId) startPolling(incomingCallId);
+        if (incomingCallId) startSignalPolling(incomingCallId, false);
         timeoutTimer = setTimeout(async () => {
           if (!alive || endedRef.current) return;
-          if (phase !== 'connected') {
-            await stopRing(); await saveCallLog('missed', '0:00');
-            if (incomingCallId) await endCallApi(incomingCallId, 'ended');
-            Alert.alert('Missed Call', `${name} ka call miss ho gaya`); safeGoBack();
-          }
+          if (phase !== 'connected') { await stopRing(); if (incomingCallId) await endCallApi(incomingCallId, 'ended'); safeGoBack(); }
         }, 30000);
         return;
       }
@@ -116,25 +170,28 @@ export default function VideoCall({ navigation, route }) {
       startRing();
       const res = await startCall(myUsername, toUsername, 'video');
       const id = res?.call?.id;
-      if (!id) return;
-      if (alive) setCallId(id);
-      startPolling(id);
+      if (!id || !alive) return;
+      setCallId(id);
+
+      // Caller: PC banao + Offer bhejo
+      const pc = await createPC(id);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendSignal(id, 'offer', offer);
+      startSignalPolling(id, true);
+
       timeoutTimer = setTimeout(async () => {
         if (!alive || endedRef.current) return;
-        if (phase !== 'connected') {
-          await stopRing(); await saveCallLog('missed', '0:00');
-          if (id) await endCallApi(id, 'ended');
-          Alert.alert('No Answer', `${name} ne call nahi uthaya`); safeGoBack();
-        }
+        if (phase !== 'connected') { await stopRing(); if (id) await endCallApi(id, 'ended'); Alert.alert('No Answer', `${name} ne call nahi uthaya`); safeGoBack(); }
       }, 30000);
     };
     init();
-    return () => { alive = false; if (pollRef.current) clearInterval(pollRef.current); if (timeoutTimer) clearTimeout(timeoutTimer); stopRing(); };
+    return () => { alive = false; if (pollRef.current) clearInterval(pollRef.current); if (timeoutTimer) clearTimeout(timeoutTimer); stopRing(); closePC(); };
   }, []);
 
   useEffect(() => {
     if (phase !== 'connected') return;
-    const t = setInterval(() => setSec((s) => s + 1), 1000);
+    const t = setInterval(() => setSec(s => s + 1), 1000);
     return () => clearInterval(t);
   }, [phase]);
 
@@ -150,16 +207,32 @@ export default function VideoCall({ navigation, route }) {
     onPanResponderRelease: () => {},
   })).current;
 
+  const toggleMic = () => {
+    const on = !micOn; setMicOn(on);
+    localStreamRef.current?.getAudioTracks().forEach(t => t.enabled = on);
+  };
   const toggleCam = () => {
-    if (!permission?.granted) { Alert.alert('Camera Permission', 'Camera ke bina video nahi chalega', [{ text: 'Cancel', style: 'cancel' }, { text: 'Allow', onPress: () => { askedRef.current = false; requestPermission(); } }]); return; }
-    setCamOn(!camOn);
+    const on = !camOn; setCamOn(on);
+    localStreamRef.current?.getVideoTracks().forEach(t => t.enabled = on);
+  };
+  const switchCamera = async () => {
+    try {
+      localStreamRef.current?.getVideoTracks().forEach(t => t._switchCamera?.());
+      setFacing(facing === 'front' ? 'back' : 'front');
+    } catch {}
   };
 
   const endCall = async () => { await stopRing(); if (callId) await endCallApi(callId, 'ended'); await saveCallLog('outgoing', `${mm}:${ss}`); safeGoBack(); };
-  const acceptCallBtn = async () => { if (callId) await acceptCall(callId); await stopRing(); await setupCallAudio(); setPhase('connected'); if (callId) startPolling(callId); };
+  const acceptCallBtn = async () => {
+    if (!callId) return;
+    await acceptCall(callId);
+    await stopRing();
+    await createPC(callId); // PC banao, Offer ka wait polling se hoga
+    setPhase('connected');
+    startSignalPolling(callId, false);
+  };
   const declineCall = async () => { await stopRing(); if (callId) await endCallApi(callId, 'rejected'); await saveCallLog('missed', '0:00'); safeGoBack(); };
 
-  // ✅ FIX 3 - INCOMING UI bilkul AudioCall / Outgoing jaisa - Makhan UI
   if (phase === 'incoming') {
     return (
       <View style={styles.incomingContainer}>
@@ -210,13 +283,15 @@ export default function VideoCall({ navigation, route }) {
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor="#000" />
       <View style={StyleSheet.absoluteFill}>
-        <View style={styles.remotePlaceholder}>
-          <View style={styles.remoteAvatar}><Text style={styles.remoteAvatarText}>{initial}</Text></View>
-          <Text style={styles.remoteName}>{name}</Text>
-          <Text style={styles.remoteSub}>{toUsername ? '@' + toUsername : ''}</Text>
-          {/* ⚠️ Yahan abhi avatar hai, WebRTC ke baad yahan dusre ka live video aayega */}
-          <Text style={styles.remoteNote}>Connecting video...</Text>
-        </View>
+        {remoteStream ? (
+          <RTCView streamURL={remoteStream.toURL()} style={styles.remoteVideo} objectFit="cover" />
+        ) : (
+          <View style={styles.remotePlaceholder}>
+            <View style={styles.remoteAvatar}><Text style={styles.remoteAvatarText}>{initial}</Text></View>
+            <Text style={styles.remoteName}>{name}</Text>
+            <Text style={styles.remoteNote}>Connecting video...</Text>
+          </View>
+        )}
         <View style={styles.topGradient} />
         <View style={styles.bottomGradient} />
       </View>
@@ -225,16 +300,20 @@ export default function VideoCall({ navigation, route }) {
           <Text style={styles.name}>{name}</Text>
           <View style={styles.timerRow}><View style={styles.liveDot} /><Text style={styles.timer}>{`${mm}:${ss}`}</Text><Text style={styles.encrypted}>  Encrypted</Text></View>
         </View>
-        <TouchableOpacity onPress={() => setFacing(facing === 'front' ? 'back' : 'front')} style={styles.switchBtn}><Ionicons name="camera-reverse" size={24} color="#fff" /></TouchableOpacity>
+        <TouchableOpacity onPress={switchCamera} style={styles.switchBtn}><Ionicons name="camera-reverse" size={24} color="#fff" /></TouchableOpacity>
       </View>
       <View style={[styles.pip, { left: pip.x, top: pip.y }]} {...panResponder.panHandlers}>
-        {camOn && permission?.granted ? (<CameraView style={styles.pipCam} facing={facing} />) : camOn && permission && !permission.granted ? (<TouchableOpacity onPress={() => requestPermission()} style={styles.pipOff}><Ionicons name="videocam" size={30} color="#fff" /><Text style={styles.pipOffText}>Tap to Allow Camera</Text></TouchableOpacity>) : !permission ? (<View style={styles.pipOff}><Text style={styles.pipOffText}>Loading Camera...</Text></View>) : (<View style={styles.pipOff}><Ionicons name="videocam-off" size={30} color="#fff" /><Text style={styles.pipOffText}>Camera Off</Text></View>)}
-        <View style={styles.pipLabel}><Text style={styles.pipLabelText}>You  {camOn && permission?.granted ? 'LIVE' : 'OFF'}</Text></View>
+        {localStream && camOn ? (
+          <RTCView streamURL={localStream.toURL()} style={styles.pipCam} objectFit="cover" mirror={true} />
+        ) : (
+          <View style={styles.pipOff}><Ionicons name="videocam-off" size={30} color="#fff" /><Text style={styles.pipOffText}>Camera Off</Text></View>
+        )}
+        <View style={styles.pipLabel}><Text style={styles.pipLabelText}>You  {camOn ? 'LIVE' : 'OFF'}</Text></View>
       </View>
       <View style={styles.bottom}>
-        <View style={styles.qualityPill}><Ionicons name="wifi" size={12} color="#34C759" /><Text style={styles.qualityText}>HD  • Your Camera LIVE</Text></View>
+        <View style={styles.qualityPill}><Ionicons name="wifi" size={12} color="#34C759" /><Text style={styles.qualityText}>HD  • {remoteStream ? 'Connected' : 'Connecting...'}</Text></View>
         <View style={styles.controlsRow}>
-          <View style={styles.ctrlItem}><TouchableOpacity onPress={() => setMicOn(!micOn)} style={[styles.ctrlBtn, !micOn && styles.ctrlBtnOff]}><Ionicons name={micOn ? 'mic' : 'mic-off'} size={24} color={micOn ? '#fff' : '#000'} /></TouchableOpacity><Text style={styles.ctrlLabel}>{micOn ? 'Mute' : 'Unmute'}</Text></View>
+          <View style={styles.ctrlItem}><TouchableOpacity onPress={toggleMic} style={[styles.ctrlBtn, !micOn && styles.ctrlBtnOff]}><Ionicons name={micOn ? 'mic' : 'mic-off'} size={24} color={micOn ? '#fff' : '#000'} /></TouchableOpacity><Text style={styles.ctrlLabel}>{micOn ? 'Mute' : 'Unmute'}</Text></View>
           <View style={styles.ctrlItem}><TouchableOpacity onPress={toggleCam} style={[styles.ctrlBtn, !camOn && styles.ctrlBtnOff]}><Ionicons name={camOn ? 'videocam' : 'videocam-off'} size={24} color={camOn ? '#fff' : '#000'} /></TouchableOpacity><Text style={styles.ctrlLabel}>{camOn ? 'Stop Video' : 'Start Video'}</Text></View>
           <View style={styles.ctrlItem}><TouchableOpacity onPress={endCall} style={styles.endBtn}><Ionicons name="call" size={28} color="#fff" style={{ transform: [{ rotate: '135deg' }] }} /></TouchableOpacity><Text style={[styles.ctrlLabel, { color: '#FF453A' }]}>End</Text></View>
           <View style={styles.ctrlItem}><TouchableOpacity onPress={() => setSpeakerOn(!speakerOn)} style={[styles.ctrlBtn, !speakerOn && styles.ctrlBtnOff]}><Ionicons name={speakerOn ? 'volume-high' : 'volume-mute'} size={24} color={speakerOn ? '#fff' : '#000'} /></TouchableOpacity><Text style={styles.ctrlLabel}>Speaker</Text></View>
@@ -246,11 +325,11 @@ export default function VideoCall({ navigation, route }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
+  remoteVideo: { flex: 1, backgroundColor: '#000' },
   remotePlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0A0A0A' },
   remoteAvatar: { width: 110, height: 110, borderRadius: 55, backgroundColor: '#B026A0', alignItems: 'center', justifyContent: 'center' },
   remoteAvatarText: { color: '#fff', fontSize: 48, fontWeight: '800' },
   remoteName: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 14 },
-  remoteSub: { color: '#888', fontSize: 13, marginTop: 4 },
   remoteNote: { color: '#666', fontSize: 11, marginTop: 10 },
   topGradient: { position: 'absolute', top: 0, left: 0, right: 0, height: 140, backgroundColor: 'rgba(0,0,0,0.45)' },
   bottomGradient: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 220, backgroundColor: 'rgba(0,0,0,0.55)' },

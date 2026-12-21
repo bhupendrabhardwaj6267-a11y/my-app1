@@ -10,6 +10,38 @@ import { uploadLongVideo } from '../../api';
 import { useTheme } from '../../context/ThemeContext';
 
 const { width } = Dimensions.get('window');
+const DRAFT_KEY = 'nexo_long_drafts';
+
+// ✅ CLOUDINARY - Sirf Cover ke liye - Video bada hai, wo backend se jayega
+const CLOUDINARY_CLOUD_NAME = 'h2yoovkw';
+const CLOUDINARY_UPLOAD_PRESET = 'nexo_shorts';
+
+// ✅ XHR wala upload - Article wala hi, Cover chhota hai isliye chalega
+const uploadCoverToCloudinary = async (localUri) => {
+  if (!localUri) return null;
+  if (String(localUri).startsWith('http')) return localUri;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`);
+    xhr.onload = () => {
+      try {
+        const j = JSON.parse(xhr.responseText || '{}');
+        if (j.secure_url) resolve(j.secure_url);
+        else reject(new Error(j?.error?.message || 'Cover upload fail hua'));
+      } catch (e) { reject(e); }
+    };
+    xhr.onerror = () => reject(new Error('Network fail - Internet check karo'));
+    const form = new FormData();
+    form.append('file', {
+      uri: localUri,
+      type: 'image/jpeg',
+      name: `long_cover_${Date.now()}.jpg`,
+    });
+    form.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+    form.append('folder', 'nexo/long');
+    xhr.send(form);
+  });
+};
 
 const getDarkFromBg = (bg) => {
   if (!bg || typeof bg !== 'string') return false;
@@ -123,7 +155,6 @@ export default function LongPublishScreen({ route, navigation }) {
   const isUploadingRef = useRef(false);
   const autoStartRef = useRef(false);
 
-  // ✅ FIX - Bottom 5 Icon - Last Page - Fix jagah pe - Navigate Fix
   const goBottom = (name) => {
     try {
       if (name === 'Upload') { navigation.navigate('Upload'); return; }
@@ -255,9 +286,23 @@ export default function LongPublishScreen({ route, navigation }) {
         Alert.alert('Login nahi mila', 'Pehle login karke aao, warna naam Nexo User aayega. Phir bhi upload karna hai to OK dabao.');
       }
       setProgress(5);
+
+      // ✅ STEP 1 - Pehle Cover Cloudinary pe, Video nahi - Cover chhota hai
+      let cloudCover = selectedCover;
+      if (selectedCover && !String(selectedCover).startsWith('http')) {
+        try {
+          cloudCover = await uploadCoverToCloudinary(selectedCover);
+        } catch (e) {
+          console.log('Cloudinary cover FAIL, purana cover hi bhej rahe hai:', e?.message);
+          cloudCover = selectedCover; // Cover fail hua to bhi Video rukega nahi, purana cover bhej denge
+        }
+      }
+
+      // ✅ STEP 2 - Video file backend ko jayega, Cover ka https link jayega
       const backendPost = await uploadLongVideo({
         videoUri, title, description, tags, duration: finalDuration, chapters,
-        category, selectedCover, quality, visibility: extra.visibility || 'public',
+        category, selectedCover: cloudCover, cover: cloudCover, coverImage: cloudCover, thumbnail: cloudCover, thumbnailUrl: cloudCover, image: cloudCover,
+        quality, visibility: extra.visibility || 'public',
         audience: extra.audience || 'everyone', commentSetting: extra.commentSetting || 'all',
         isMonetized, username, userId, name, fullName: name, photo,
       });
@@ -270,7 +315,7 @@ export default function LongPublishScreen({ route, navigation }) {
       setIsUploading(false);
       isUploadingRef.current = false;
       const videoUrl = backendPost?.videoUrl || backendPost?.video || backendPost?.videoUri || videoUri;
-      const thumbUrl = pickThumb(backendPost, selectedCover, videoUri);
+      const thumbUrl = pickThumb(backendPost, cloudCover, videoUri);
       const backendName = cleanName(backendPost?.name || backendPost?.fullName, '');
       const backendUsername = cleanUsername(backendPost?.username || backendPost?.handle);
       const finalName = backendName || name || username || 'User';
@@ -338,7 +383,6 @@ export default function LongPublishScreen({ route, navigation }) {
   const handleGoHome = () => { navigation.navigate('Home', { refresh: Date.now() }); };
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
-      {/* ✅ FIX - Scrolling Better - ScrollView flex:1 + neeche 40px gap - Koi bhi function cut nahi hoga */}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
           <Pressable onPress={() => navigation.goBack()} style={[styles.backBtn, { backgroundColor: DS.card2 }]}><Ionicons name="arrow-back" size={22} color={DS.text} /></Pressable>
@@ -423,7 +467,6 @@ export default function LongPublishScreen({ route, navigation }) {
                 </View>
               ))}
             </View>
-            {/* ✅ FIX - Upload Video / Cancel - Ab Bottom Icon se upar, Back button ke andar nahi */}
             <View style={styles.btnRow}>
               {!isUploading ? (
                 <Pressable style={[styles.pauseBtn, { backgroundColor: DS.purple }]} onPress={startRealUpload}><Ionicons name="cloud-upload-outline" size={16} color="white" /><Text style={{ color: 'white', fontWeight: '700' }}>Upload Video</Text></Pressable>
@@ -444,7 +487,6 @@ export default function LongPublishScreen({ route, navigation }) {
               <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Likes</Text></View>
               <View style={styles.stat}><Text style={[styles.statNum, { color: DS.text }]}>0</Text><Text style={[styles.statLabel, { color: DS.sub }]}>Comments</Text></View>
             </View>
-            {/* ✅ FIX - View on Profile / Go to Home / Share Video - Ab cut nahi honge, Bottom Icon se upar */}
             <Pressable style={[styles.doneBtn, { backgroundColor: DS.purple }]} onPress={handleDone}><Ionicons name="person-outline" size={16} color="white" /><Text style={styles.doneBtnTxt}>View on Profile</Text></Pressable>
             <Pressable style={[styles.shareBtn, { backgroundColor: DS.btnBg, borderColor: DS.btnBorder }]} onPress={handleGoHome}><Ionicons name="home-outline" size={16} color={DS.text} /><Text style={{ color: DS.text, fontWeight: '700' }}>Go to Home</Text></Pressable>
             <Pressable style={[styles.shareBtn, { backgroundColor: DS.btnBg, borderColor: DS.btnBorder }]}><Ionicons name="share-social-outline" size={16} color={DS.text} /><Text style={{ color: DS.text, fontWeight: '700' }}>Share Video</Text></Pressable>
@@ -452,7 +494,6 @@ export default function LongPublishScreen({ route, navigation }) {
         )}
         <View style={{ height: 20 }} />
       </ScrollView>
-      {/* ✅ FIX - Bottom Icon - Last Page - Fix jagah pe - Neeche chipka, udega nahi */}
       <BottomNav active="Profile" />
     </SafeAreaView>
   );
@@ -516,7 +557,6 @@ const styles = StyleSheet.create({
   doneBtn: { padding: 14, borderRadius: 12, width: '100%', alignItems: 'center', marginTop: 20, flexDirection: 'row', justifyContent: 'center', gap: 6 },
   doneBtnTxt: { color: 'white', fontWeight: '800' },
   shareBtn: { padding: 14, borderRadius: 12, width: '100%', alignItems: 'center', marginTop: 10, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', gap: 6 },
-  // ✅ FIX - Bottom 5 Icon - Last Page - Fix jagah pe - Back button se 20px upar, udega nahi
   bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
   bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
   tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

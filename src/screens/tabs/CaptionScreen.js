@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable, TextInput, Modal, Dimensions, PanRes
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useAudioPlayer } from 'expo-audio';
+import { useAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 
@@ -94,16 +94,38 @@ export default function CaptionScreen({ route, navigation }) {
   const [addedVol, setAddedVol] = useState(route.params?.addedVol ?? 100);
   const [selectedSound, setSelectedSound] = useState(route.params?.selectedSound || null);
   const [soundLoading, setSoundLoading] = useState(false);
-
-  // ✅ FIX - Video Duration - Video kitne sec ka hai, ye yahi se nikalenge!
   const [videoDuration, setVideoDuration] = useState(route.params?.videoDuration || 0);
+
+  const originalVolRef = useRef(originalVol);
+  const addedVolRef = useRef(addedVol);
+  const isOriginalMutedRef = useRef(isOriginalMuted);
+  const isAddedMutedRef = useRef(isAddedMuted);
+  const selectedSoundRef = useRef(selectedSound);
+
+  useEffect(() => { originalVolRef.current = originalVol; }, [originalVol]);
+  useEffect(() => { addedVolRef.current = addedVol; }, [addedVol]);
+  useEffect(() => { isOriginalMutedRef.current = isOriginalMuted; }, [isOriginalMuted]);
+  useEffect(() => { isAddedMutedRef.current = isAddedMuted; }, [isAddedMuted]);
+  useEffect(() => { selectedSoundRef.current = selectedSound; }, [selectedSound]);
+
+  // ✅ MIXING FIX 1 - Dono player ko mix karne ki permission - SDK 54 + 58 dono me yahi chalega
+  useEffect(() => {
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      interruptionMode: 'mixWithOthers',
+    }).catch(() => {});
+  }, []);
 
   const player = useVideoPlayer(videoUri || null, (p) => {
     if (!videoUri) return;
-    p.loop = true; p.muted = isOriginalMuted; p.volume = isOriginalMuted ? 0 : originalVol / 100; p.play();
+    p.loop = true;
+    // ✅ MIXING FIX 2 - Video player ko bolo dusre sound ke saath mix ho ja
+    try { p.audioMixingMode = 'mixWithOthers'; } catch {}
+    p.muted = false;
+    p.volume = 1;
+    p.play();
   });
 
-  // ✅ FIX - Video ka asli duration player se lo - 30 sec / 60 sec / 180 sec
   useEffect(() => {
     if (!player) return;
     const t = setInterval(() => {
@@ -115,13 +137,16 @@ export default function CaptionScreen({ route, navigation }) {
     return () => clearInterval(t);
   }, [player, videoDuration]);
 
-  // ✅ FIX - Dummy SoundHelix HATAYA - Ab koi dummy nahi bajega!
   const soundUrl = selectedSound ? (selectedSound.url || selectedSound.uri || null) : null;
   const addedPlayer = useAudioPlayer(soundUrl ? { uri: soundUrl } : null);
 
   useEffect(() => {
     if (!player) return;
-    try { player.muted = isOriginalMuted; player.volume = isOriginalMuted ? 0 : originalVol / 100; } catch {}
+    try {
+      player.muted = isOriginalMuted;
+      player.volume = isOriginalMuted ? 0 : originalVol / 100;
+      if (!player.playing) player.play();
+    } catch {}
   }, [originalVol, isOriginalMuted, player]);
 
   const filtersList = [
@@ -158,26 +183,23 @@ export default function CaptionScreen({ route, navigation }) {
     }
   }, [incomingSoundId, route.params?.selectedSound]);
 
-  // ✅ FIX - Sound Video ke hisab se Loop hoga!
-  // 30 sec song + 180 sec video = Loop ON (6 baar bajega)
-  // Full song hai to Loop OFF
   const shouldLoopSound = useCallback(() => {
     if (!selectedSound) return false;
     const songSec = selectedSound.durationSec || 30;
     const needLoop = selectedSound.needLoop ?? (songSec <= 30);
     if (!needLoop) return false;
     if (videoDuration && videoDuration > songSec) return true;
-    return true; // Preview me loop on rakho, taaki video ke saath chalta rahe
+    return true;
   }, [selectedSound, videoDuration]);
 
   useEffect(() => {
     if (!soundUrl || !addedPlayer) return;
     try {
       addedPlayer.loop = shouldLoopSound();
-      addedPlayer.volume = isAddedMuted ? 0 : addedVol / 100;
+      addedPlayer.volume = isAddedMutedRef.current ? 0 : addedVolRef.current / 100;
       setSoundLoading(true);
-      addedPlayer.replace({ uri: soundUrl });
       addedPlayer.play();
+      try { if (player && !player.playing) player.play(); } catch {}
       setSoundLoading(false);
     } catch (e) { console.log('Added Sound Error:', e); setSoundLoading(false); }
   }, [soundUrl]);
@@ -191,20 +213,23 @@ export default function CaptionScreen({ route, navigation }) {
   }, [addedVol, isAddedMuted, addedPlayer, shouldLoopSound]);
 
   useFocusEffect(useCallback(() => {
-    try { player?.play(); } catch {}
-    if (selectedSound && addedPlayer) {
-      try { addedPlayer.play(); } catch {}
+    try {
+      player.muted = isOriginalMutedRef.current;
+      player.volume = isOriginalMutedRef.current ? 0 : originalVolRef.current / 100;
+      try { player.audioMixingMode = 'mixWithOthers'; } catch {}
+      player?.play();
+    } catch {}
+    if (selectedSoundRef.current && addedPlayer) {
+      try {
+        addedPlayer.volume = isAddedMutedRef.current ? 0 : addedVolRef.current / 100;
+        addedPlayer.play();
+      } catch {}
     }
     return () => {
       try { player?.pause(); } catch {}
       try { addedPlayer?.pause(); } catch {}
     };
-  }, [player, selectedSound, addedPlayer]));
-
-  const unloadAddedSound = useCallback(async () => {
-    try { addedPlayer?.pause(); } catch {}
-    try { addedPlayer?.remove(); } catch {}
-  }, [addedPlayer]);
+  }, [player, addedPlayer]));
 
   const toggleOriginalMute = () => setIsOriginalMuted(prev => !prev);
   const toggleAddedMute = () => {
@@ -223,7 +248,6 @@ export default function CaptionScreen({ route, navigation }) {
   const deleteText = (id) => { setTexts(prev => prev.filter(item => item.id !== id)); };
   const getFilterColor = () => { return filtersList.find(f => f.id === filter)?.color || 'transparent'; };
 
-  // ✅ FIX - Clean Sound me sab kuch bhej rahe hai - Loop info, Duration, Video Duration - Kuch gayab nahi hoga!
   const getCleanSound = () => {
     if (!selectedSound) return null;
     const songSec = selectedSound.durationSec || 30;
@@ -257,11 +281,8 @@ export default function CaptionScreen({ route, navigation }) {
     else { try { player?.pause(); } catch {} try { addedPlayer?.pause(); } catch {} navigation.navigate('ShortTrimScreen', { videoUri, videoDuration, texts, filter, effect, selectedSound: getCleanSound(), originalVol, addedVol, isOriginalMuted, isAddedMuted }); }
   };
   const handleNext = async () => { try { player?.pause(); } catch {} try { addedPlayer?.pause(); } catch {} navigation.navigate('UploadDetailsScreen', { videoUri, videoDuration, texts, filter, effect, selectedSound: getCleanSound(), originalVol, addedVol, isOriginalMuted, isAddedMuted }); };
-
   const handleBack = async () => { try { player?.pause(); } catch {} try { addedPlayer?.pause(); } catch {} navigation.goBack(); };
-
-  // ✅ FIX - AddSound ko Video Duration bhej rahe hai, taaki waha sound video ke hisab se dikhe!
-  const handleAddSound = async () => { try { player?.pause(); } catch {} try { addedPlayer?.pause(); } catch {} navigation.navigate('AddSound', { videoUri, videoDuration, selectedSound: getCleanSound() }); };
+  const handleAddSound = async () => { try { addedPlayer?.pause(); } catch {} navigation.navigate('AddSound', { videoUri, videoDuration, selectedSound: getCleanSound() }); };
   const handleOriginalVolChange = (value) => { setOriginalVol(value); if (value === 0) setIsOriginalMuted(true); else setIsOriginalMuted(false); };
   const handleAddedVolChange = (value) => { setAddedVol(value); if (value === 0) setIsAddedMuted(true); else setIsAddedMuted(false); };
 
@@ -270,7 +291,6 @@ export default function CaptionScreen({ route, navigation }) {
       <View style={styles.topBar}>
         <Pressable onPress={handleBack} style={[styles.topBtn, { backgroundColor: DS.card2 }]}><Ionicons name="arrow-back" size={22} color={DS.text} /></Pressable>
         <View style={{ flex: 1 }} />
-        {/* ✅ FIX - Video Duration dikhega - User ko pata chalega video kitne sec ka hai */}
         {videoDuration > 0 && <View style={[styles.durationBadge, { backgroundColor: DS.card2 }]}><Text style={[styles.durationText, { color: DS.text }]}>{formatDuration(videoDuration)} • {selectedSound ? (selectedSound.needLoop ? `Sound Loop x${Math.ceil(videoDuration / (selectedSound.durationSec || 30))}` : 'Full Song') : 'No Sound'}</Text></View>}
         <Pressable onPress={toggleOriginalMute} style={[styles.topBtn, { backgroundColor: DS.card2, marginLeft: 8 }]}><Ionicons name={isOriginalMuted ? "volume-mute" : "volume-high"} size={22} color={DS.text} /></Pressable>
       </View>

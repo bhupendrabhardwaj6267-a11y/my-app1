@@ -1,11 +1,11 @@
-// ShortsScreen.js - V13 - SDK 58 FIX ONLY - Baki koi change nahi
+// ShortsScreen.js - V15 - MUTE FIXED - Cloudinary vs iTunes alag logic
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable, FlatList, Image, StatusBar, Modal, Switch, TextInput, Alert, Linking, ScrollView, ActivityIndicator, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { useAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from 'expo-router';
-import { localStorage } from 'expo-sqlite/localStorage';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAds, isVoxoCompany } from '../../context/AdsContext';
 import { useTheme } from '../../context/ThemeContext';
 import { getShareCount, subscribeSend } from '../../SendStore';
@@ -15,12 +15,7 @@ import { getProfile } from '../../ProfileStore';
 import { API_URL, getDeviceId } from '../../api';
 import CommentsSheet from './CommentsSheet';
 
-// ✅ SDK 58 - AsyncStorage ki jagah same naam se wrapper, baki code me kuch badalna nahi padega
-const Storage = {
-  getItem: async (k) => { try { return localStorage.getItem(k); } catch { return null; } },
-  setItem: async (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} },
-};
-
+const Storage = AsyncStorage;
 const BASE_URL = String(API_URL || '').replace(/\/api\/?$/, '');
 const API = BASE_URL + '/api';
 const clean = (h) => String(h || '').trim().toLowerCase().replace(/^@/, '');
@@ -55,47 +50,72 @@ const getCloudinaryPublicId = (url) => {
     if (!url || !String(url).includes('cloudinary')) return null;
     const parts = String(url).split('/upload/');
     if (parts.length < 2) return null;
-    let rest = parts[1].split('/').filter(s => !s.startsWith('v') || isNaN(Number(s.slice(1)))).join('/');
-    if (rest.includes('/')) {
-      const segs = rest.split('/');
-      if (segs[0].includes(',')) segs.shift();
-      rest = segs.join('/');
-    }
+    let rest = parts[1];
+    rest = rest.split('/').filter(s => !/^v\d+$/.test(s)).join('/');
+    const segs = rest.split('/');
+    const cleanSegs = segs.filter(s => !s.includes(','));
+    rest = cleanSegs.join('/');
     return rest.replace(/\.[a-z0-9]+$/i, '');
   } catch { return null; }
 };
+
+// ✅ FIX - a_volume HATA DIYA - wo dB me tha, isliye 1% / 50% / 100% sab full baj raha tha
+// e_volume % me hota hai - 1 = 1%, 50 = 50%, 100 = 100%
 const getMixedVideoUrl = (item) => {
   const videoUrl = item?.video || item?.videoUri || item?.videoUrl || '';
   const addedUrl = getAddedSoundUrl(item);
   if (!videoUrl || !addedUrl) return videoUrl;
   if (String(videoUrl).startsWith('file://') || String(videoUrl).startsWith('data:')) return videoUrl;
-  if (!String(videoUrl).includes('cloudinary') || !String(addedUrl).includes('cloudinary')) return videoUrl;
-  if (item.mixedVideoUrl) return item.mixedVideoUrl;
+  if (!String(addedUrl).includes('cloudinary')) return videoUrl;
+  if (!String(videoUrl).includes('cloudinary')) return videoUrl;
   try {
     const videoId = getCloudinaryPublicId(videoUrl);
     const audioId = getCloudinaryPublicId(addedUrl);
     if (!videoId || !audioId) return videoUrl;
-    const cloudName = String(videoUrl).split('res.cloudinary.com/')[1]?.split('/')[0] || '';
+    const cloudName = String(videoUrl).split('res.cloudinary.com/')[1]?.split('/')[0] || 'h2yoovkw';
     if (!cloudName) return videoUrl;
-    const isOriginalMuted = item.isOriginalMuted;
-    const transform = `f_mp4,vc_h264,l_audio:${audioId.replace(/\//g, ':')},fl_layer_apply${isOriginalMuted ? ',ac_none' : ''}`;
+    const isOriginalMuted = item.isOriginalMuted ?? item.originalMuted ?? item.isOriginalMute ?? false;
+    const isAddedMuted = item.isAddedMuted ?? item.addedMuted ?? false;
+    const origVolRaw = Number(item.originalVol ?? item.originalVolume ?? 100);
+    const isOrigZero = origVolRaw === 0;
+    const origVol = Math.round(Math.max(0, Math.min(100, origVolRaw || 0)));
+    const addedVol = isAddedMuted ? 0 : Math.round(Math.max(0, Math.min(100, Number(item.addedVol ?? item.addedVolume ?? 100) || 0)));
+    const audioLayer = audioId.replace(/\//g, ':');
+    // ✅ YAHI FIX HAI - a_volume ki jagah e_volume
+    const transform = (isOriginalMuted || isOrigZero)
+      ? `f_mp4,vc_h264,ac_none/l_audio:${audioLayer},e_volume:${addedVol},fl_layer_apply`
+      : `f_mp4,vc_h264,e_volume:${origVol}/l_audio:${audioLayer},e_volume:${addedVol},fl_layer_apply`;
     const base = `https://res.cloudinary.com/${cloudName}/video/upload/${transform}/${videoId}.mp4`;
     return base;
   } catch { return videoUrl; }
 };
+
 function VideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, onProgress, rotateFix }) {
   if (!isActive) { return <Image source={{ uri: item.cover || item.thumbnail || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />; }
   return <ActiveVideoPlayer item={item} isActive={isActive} isMuted={isMuted} isScreenFocused={isScreenFocused} onEnded={onEnded} onProgress={onProgress} rotateFix={rotateFix} />;
 }
+
 function ActiveVideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, onProgress, rotateFix }) {
   const { height, width } = useWindowDimensions();
   const rawUri = item.video || item.videoUri || item.videoUrl || '';
-  const uri = useMemo(() => getMixedVideoUrl(item), [item.video, item.videoUri, item.videoUrl, item.mixedVideoUrl]);
-  const shouldMute = isMuted;
-  const volume = shouldMute ? 0 : 1;
+  const uri = useMemo(() => getMixedVideoUrl(item), [item.video, item.videoUri, item.videoUrl, item.isOriginalMuted, item.originalMuted, item.isOriginalMute, item.isAddedMuted, item.addedMuted, item.addedSoundUrl, item.selectedSound?.url, item.addedSound?.url, item.originalVol, item.originalVolume, item.addedVol, item.addedVolume]);
+  const addedUrl = getAddedSoundUrl(item);
+  const isCloudinaryMix = !!(rawUri && addedUrl && String(rawUri).includes('cloudinary') && String(addedUrl).includes('cloudinary'));
+  const audioPlayer = useAudioPlayer(!isCloudinaryMix && addedUrl ? addedUrl : null);
+  const isOriginalMuted = item.isOriginalMuted ?? item.originalMuted ?? item.isOriginalMute ?? false;
+  const isAddedMuted = item.isAddedMuted ?? item.addedMuted ?? false;
+  const originalVolNum = Number(item.originalVol ?? item.originalVolume ?? 100) / 100;
+  const shouldMute = isCloudinaryMix ? !!isMuted : (!!isMuted || !!isOriginalMuted);
+  const volume = isCloudinaryMix ? (isMuted ? 0 : 1) : (shouldMute ? 0 : originalVolNum);
+
+  useEffect(() => {
+    setAudioModeAsync({ playsInSilentMode: true, interruptionMode: 'mixWithOthers' }).catch(() => {});
+  }, []);
+
   const player = useVideoPlayer(uri || null, (p) => {
     if (!uri) return;
     p.loop = true;
+    try { p.audioMixingMode = 'mixWithOthers'; } catch {}
     p.muted = shouldMute;
     p.volume = volume;
   });
@@ -104,8 +124,20 @@ function ActiveVideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, 
   const viewedRef = useRef(false);
   useEffect(() => { startedRef.current = false; viewedRef.current = false; }, [item.id, uri]);
   useEffect(() => {
-    try { if (!player) return; player.muted = shouldMute; player.volume = volume; } catch {}
+    try {
+      if (!player) return;
+      try { player.audioMixingMode = 'mixWithOthers'; } catch {}
+      player.muted = shouldMute; player.volume = volume;
+    } catch {}
   }, [shouldMute, volume, player]);
+  useEffect(() => {
+    if (!audioPlayer || isCloudinaryMix) return;
+    try {
+      audioPlayer.loop = true;
+      audioPlayer.volume = (isMuted || isAddedMuted) ? 0 : ((Number(item.addedVol ?? item.addedVolume ?? 100) || 100) / 100);
+      if (shouldPlay) audioPlayer.play(); else audioPlayer.pause();
+    } catch {}
+  }, [audioPlayer, shouldPlay, isCloudinaryMix, isMuted, isAddedMuted, item.addedVol, item.addedVolume]);
   useEffect(() => {
     if (!player || !uri) return;
     if (!shouldPlay) { try { player.pause(); } catch {}; startedRef.current = false; return; }
@@ -120,6 +152,12 @@ function ActiveVideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, 
         const dur = player.duration || 0;
         const cur = player.currentTime || 0;
         if (!dur || dur <= 0) return;
+        if (!isCloudinaryMix && audioPlayer) {
+          try {
+            if (cur >= dur - 0.2) { audioPlayer.seekTo(0); }
+            else if (Math.abs((audioPlayer.currentTime || 0) - cur) > 0.6) { audioPlayer.seekTo(cur); }
+          } catch {}
+        }
         if (onProgress) onProgress(cur, dur);
         if (!viewedRef.current && cur >= Math.min(dur * 0.5, 30)) {
           viewedRef.current = true;
@@ -128,24 +166,27 @@ function ActiveVideoPlayer({ item, isActive, isMuted, isScreenFocused, onEnded, 
       } catch {}
     }, 500);
     return () => clearInterval(timer);
-  }, [shouldPlay, player, onProgress, onEnded]);
-  useEffect(() => { return () => { try { player?.pause(); } catch {} }; }, [player]);
+  }, [shouldPlay, player, onProgress, onEnded, isCloudinaryMix, audioPlayer]);
+  useEffect(() => { return () => { try { player?.pause(); } catch {} try { audioPlayer?.pause(); } catch {} }; }, [player]);
   if (!rawUri) return <Image source={{ uri: item.cover || item.thumbnail || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />;
   return (<View style={[StyleSheet.absoluteFill, { backgroundColor: '#000', overflow: 'hidden' }]}><View style={[StyleSheet.absoluteFill, rotateFix ? { transform: [{ rotate: '90deg' }], width: height, height: width, alignSelf: 'center' } : null]}><VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} allowsFullscreen={false} /></View></View>);
 }
+
 function RealShortsAdCard({ ad, isActive, isScreenFocused, onClose, onShop, accent }) {
+  const { height, width } = useWindowDimensions();
   const voxo = isVoxoCompany(ad.company);
   const [liked, setLiked] = useState(false); const [saved, setSaved] = useState(false);
-  return (<View style={styles.page}>{ad.video ? <VideoPlayer item={{ video: ad.video, cover: ad.img }} isActive={isActive} isMuted={false} isScreenFocused={isScreenFocused} rotateFix={false} /> : <Image source={{ uri: ad.img || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />}<View style={styles.adGradient} /><View style={styles.adTopShort}><View style={styles.adSponsoredShort}><Text style={styles.adSponsoredTxt}>Sponsored</Text></View><Pressable onPress={onClose} style={styles.adClose}><Ionicons name="close" size={16} color="white" /></Pressable></View><View style={styles.right}><Pressable style={styles.rItem} onPress={() => setLiked(!liked)}><Ionicons name={liked ? "heart" : "heart-outline"} size={28} color={liked ? accent : "white"} /><Text style={styles.rCount}>{liked ? '1.2K' : '1.1K'}</Text></Pressable><Pressable style={styles.rItem} onPress={() => Alert.alert('Comments', 'Ad pe comments dekhne ke liye Shop pe jao!')}><Ionicons name="chatbubble-ellipses-outline" size={27} color="white" /><Text style={styles.rCount}>234</Text></Pressable><Pressable style={styles.rItem} onPress={onShop}><Ionicons name="paper-plane-outline" size={26} color="white" /><Text style={styles.rCount}>89</Text></Pressable><Pressable style={styles.rItem} onPress={() => setSaved(!saved)}><Ionicons name={saved ? "bookmark" : "bookmark-outline"} size={27} color={saved ? accent : "white"} /><Text style={styles.rCount}>{saved ? 'Saved' : 'Save'}</Text></Pressable><Pressable style={styles.rItem} onPress={onClose}><View style={styles.rMore}><Ionicons name="ellipsis-horizontal" size={16} color="white" /></View></Pressable><View style={styles.gapBetween} /><Pressable style={styles.soundBox} onPress={onShop}><Image source={{ uri: ad.img || '' }} style={styles.soundBoxImg} /><View style={styles.soundBoxIcon}><Ionicons name="musical-notes" size={11} color="white" /></View></Pressable></View><View style={styles.bottom}><View style={styles.bRow1}><View style={[styles.bAvatar, { backgroundColor: accent, justifyContent: 'center', alignItems: 'center' }]}><Text style={{ color: 'white', fontWeight: '900', fontSize: 14 }}>{(ad.company || 'N').charAt(0)}</Text></View><Text style={styles.bUser} numberOfLines={1}>@{String(ad.company || 'nexo').toLowerCase().replace(/\s/g, '')}</Text><View style={[styles.followNew, { backgroundColor: accent }]}><Text style={styles.followNewTxt}>Sponsored</Text></View></View><Text style={styles.bCap} numberOfLines={3}>{ad.title}{'\n'}{ad.desc}</Text><View style={styles.bSoundRow}><Ionicons name="musical-notes-outline" size={14} color="white" /><Text style={styles.bSound} numberOfLines={1}>Original sound - {ad.company}</Text></View><Pressable style={[styles.shopBtnShort, { backgroundColor: accent }]} onPress={onShop}><Text style={styles.shopBtnTxt}>{ad.cta || 'Shop Now'}</Text><Ionicons name="arrow-forward" size={16} color="white" /></Pressable><Text style={styles.adSmallShort}>{voxo ? 'VOXO • FREE • No Charge' : `${ad.city || 'Mumbai'} • ${ad.age || '18-24'} • Sponsored • View pe Rs 0.08`}</Text></View></View>);
+  return (<View style={[styles.page, { width, height }]}>{ad.video ? <VideoPlayer item={{ video: ad.video, cover: ad.img }} isActive={isActive} isMuted={false} isScreenFocused={isScreenFocused} rotateFix={false} /> : <Image source={{ uri: ad.img || '' }} style={StyleSheet.absoluteFill} resizeMode="cover" />}<View style={styles.adGradient} /><View style={styles.adTopShort}><View style={styles.adSponsoredShort}><Text style={styles.adSponsoredTxt}>Sponsored</Text></View><Pressable onPress={onClose} style={styles.adClose}><Ionicons name="close" size={16} color="white" /></Pressable></View><View style={styles.right}><Pressable style={styles.rItem} onPress={() => setLiked(!liked)}><Ionicons name={liked ? "heart" : "heart-outline"} size={28} color={liked ? accent : "white"} /><Text style={styles.rCount}>{liked ? '1.2K' : '1.1K'}</Text></Pressable><Pressable style={styles.rItem} onPress={() => Alert.alert('Comments', 'Ad pe comments dekhne ke liye Shop pe jao!')}><Ionicons name="chatbubble-ellipses-outline" size={27} color="white" /><Text style={styles.rCount}>234</Text></Pressable><Pressable style={styles.rItem} onPress={onShop}><Ionicons name="paper-plane-outline" size={26} color="white" /><Text style={styles.rCount}>89</Text></Pressable><Pressable style={styles.rItem} onPress={() => setSaved(!saved)}><Ionicons name={saved ? "bookmark" : "bookmark-outline"} size={27} color={saved ? accent : "white"} /><Text style={styles.rCount}>{saved ? 'Saved' : 'Save'}</Text></Pressable><Pressable style={styles.rItem} onPress={onClose}><View style={styles.rMore}><Ionicons name="ellipsis-horizontal" size={16} color="white" /></View></Pressable><View style={styles.gapBetween} /><Pressable style={styles.soundBox} onPress={onShop}><Image source={{ uri: ad.img || '' }} style={styles.soundBoxImg} /><View style={styles.soundBoxIcon}><Ionicons name="musical-notes" size={11} color="white" /></View></Pressable></View><View style={styles.bottom}><View style={styles.bRow1}><View style={[styles.bAvatar, { backgroundColor: accent, justifyContent: 'center', alignItems: 'center' }]}><Text style={{ color: 'white', fontWeight: '900', fontSize: 14 }}>{(ad.company || 'N').charAt(0)}</Text></View><Text style={styles.bUser} numberOfLines={1}>@{String(ad.company || 'nexo').toLowerCase().replace(/\s/g, '')}</Text><View style={[styles.followNew, { backgroundColor: accent }]}><Text style={styles.followNewTxt}>Sponsored</Text></View></View><Text style={styles.bCap} numberOfLines={3}>{ad.title}{'\n'}{ad.desc}</Text><View style={styles.bSoundRow}><Ionicons name="musical-notes-outline" size={14} color="white" /><Text style={styles.bSound} numberOfLines={1}>Original sound - {ad.company}</Text></View><Pressable style={[styles.shopBtnShort, { backgroundColor: accent }]} onPress={onShop}><Text style={styles.shopBtnTxt}>{ad.cta || 'Shop Now'}</Text><Ionicons name="arrow-forward" size={16} color="white" /></Pressable><Text style={styles.adSmallShort}>{voxo ? 'VOXO • FREE • No Charge' : `${ad.city || 'Mumbai'} • ${ad.age || '18-24'} • Sponsored • View pe Rs 0.08`}</Text></View></View>);
 }
 function VoxoAdCard({ onClose, onShop, accent }) {
+  const { height, width } = useWindowDimensions();
   const [liked, setLiked] = useState(false); const [saved, setSaved] = useState(false);
-  return (<View style={styles.page}><View style={[StyleSheet.absoluteFill, { backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="cube-outline" size={72} color="#A855F7" /></View><View style={styles.adGradient} /><View style={styles.adTopShort}><View style={styles.adSponsoredShort}><Text style={styles.adSponsoredTxt}>Sponsored</Text></View><Pressable onPress={onClose} style={styles.adClose}><Ionicons name="close" size={16} color="white" /></Pressable></View><View style={styles.right}><Pressable style={styles.rItem} onPress={() => setLiked(!liked)}><Ionicons name={liked ? "heart" : "heart-outline"} size={28} color={liked ? accent : "white"} /><Text style={styles.rCount}>2.4K</Text></Pressable><Pressable style={styles.rItem}><Ionicons name="chatbubble-ellipses-outline" size={27} color="white" /><Text style={styles.rCount}>512</Text></Pressable><Pressable style={styles.rItem} onPress={onShop}><Ionicons name="paper-plane-outline" size={26} color="white" /><Text style={styles.rCount}>189</Text></Pressable><Pressable style={styles.rItem} onPress={() => setSaved(!saved)}><Ionicons name={saved ? "bookmark" : "bookmark-outline"} size={27} color={saved ? accent : "white"} /><Text style={styles.rCount}>{saved ? 'Saved' : 'Save'}</Text></Pressable><Pressable style={styles.rItem} onPress={onClose}><View style={styles.rMore}><Ionicons name="ellipsis-horizontal" size={16} color="white" /></View></Pressable><View style={styles.gapBetween} /><Pressable style={styles.soundBox} onPress={onShop}><View style={[styles.soundBoxImg, { backgroundColor: '#A855F7', alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="cube" size={18} color="white" /></View><View style={styles.soundBoxIcon}><Ionicons name="musical-notes" size={11} color="white" /></View></Pressable></View><View style={styles.bottom}><View style={styles.bRow1}><View style={[styles.bAvatar, { backgroundColor: accent, justifyContent: 'center', alignItems: 'center' }]}><Text style={{ color: 'white', fontWeight: '900', fontSize: 14 }}>V</Text></View><Text style={styles.bUser}>@voxo</Text><View style={[styles.followNew, { backgroundColor: accent }]}><Text style={styles.followNewTxt}>Sponsored</Text></View></View><Text style={styles.bCap} numberOfLines={3}>VOXO AirPods Pro - Ab 40% OFF{'\n'}Noise Cancellation • 36H Battery • Nexo Exclusive</Text><View style={styles.bSoundRow}><Ionicons name="musical-notes-outline" size={14} color="white" /><Text style={styles.bSound}>Original sound - voxo</Text></View><Pressable style={[styles.shopBtnShort, { backgroundColor: accent }]} onPress={onShop}><Text style={styles.shopBtnTxt}>Shop Now - VOXO</Text><Ionicons name="arrow-forward" size={16} color="white" /></Pressable><Text style={styles.adSmallShort}>₹2,999 • ₹4,999 se 40% OFF • voxo.in • Free Delivery</Text></View></View>);
+  return (<View style={[styles.page, { width, height }]}><View style={[StyleSheet.absoluteFill, { backgroundColor: '#1A1A1A', alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="cube-outline" size={72} color="#A855F7" /></View><View style={styles.adGradient} /><View style={styles.adTopShort}><View style={styles.adSponsoredShort}><Text style={styles.adSponsoredTxt}>Sponsored</Text></View><Pressable onPress={onClose} style={styles.adClose}><Ionicons name="close" size={16} color="white" /></Pressable></View><View style={styles.right}><Pressable style={styles.rItem} onPress={() => setLiked(!liked)}><Ionicons name={liked ? "heart" : "heart-outline"} size={28} color={liked ? accent : "white"} /><Text style={styles.rCount}>2.4K</Text></Pressable><Pressable style={styles.rItem}><Ionicons name="chatbubble-ellipses-outline" size={27} color="white" /><Text style={styles.rCount}>512</Text></Pressable><Pressable style={styles.rItem} onPress={onShop}><Ionicons name="paper-plane-outline" size={26} color="white" /><Text style={styles.rCount}>189</Text></Pressable><Pressable style={styles.rItem} onPress={() => setSaved(!saved)}><Ionicons name={saved ? "bookmark" : "bookmark-outline"} size={27} color={saved ? accent : "white"} /><Text style={styles.rCount}>{saved ? 'Saved' : 'Save'}</Text></Pressable><Pressable style={styles.rItem} onPress={onClose}><View style={styles.rMore}><Ionicons name="ellipsis-horizontal" size={16} color="white" /></View></Pressable><View style={styles.gapBetween} /><Pressable style={styles.soundBox} onPress={onShop}><View style={[styles.soundBoxImg, { backgroundColor: '#A855F7', alignItems: 'center', justifyContent: 'center' }]}><Ionicons name="cube" size={18} color="white" /></View><View style={styles.soundBoxIcon}><Ionicons name="musical-notes" size={11} color="white" /></View></Pressable></View><View style={styles.bottom}><View style={styles.bRow1}><View style={[styles.bAvatar, { backgroundColor: accent, justifyContent: 'center', alignItems: 'center' }]}><Text style={{ color: 'white', fontWeight: '900', fontSize: 14 }}>V</Text></View><Text style={styles.bUser}>@voxo</Text><View style={[styles.followNew, { backgroundColor: accent }]}><Text style={styles.followNewTxt}>Sponsored</Text></View></View><Text style={styles.bCap} numberOfLines={3}>VOXO AirPods Pro - Ab 40% OFF{'\n'}Noise Cancellation • 36H Battery • Nexo Exclusive</Text><View style={styles.bSoundRow}><Ionicons name="musical-notes-outline" size={14} color="white" /><Text style={styles.bSound}>Original sound - voxo</Text></View><Pressable style={[styles.shopBtnShort, { backgroundColor: accent }]} onPress={onShop}><Text style={styles.shopBtnTxt}>Shop Now - VOXO</Text><Ionicons name="arrow-forward" size={16} color="white" /></Pressable><Text style={styles.adSmallShort}>₹2,999 • ₹4,999 se 40% OFF • voxo.in • Free Delivery</Text></View></View>);
 }
 const buildSharedVideo = (video) => {
   if (!video) return null;
   const sel = getAddedSoundObj(video);
-  return { kind: 'short', postType: 'short', type: 'short', id: video.id, postId: video.id, title: video.caption || video.title || 'Short Video', caption: video.caption || video.title || 'Short Video', video: getMixedVideoUrl(video), videoUrl: getMixedVideoUrl(video), videoUri: getMixedVideoUrl(video), cover: video.cover || video.thumbnail || video.image || '', image: video.cover || video.thumbnail || video.image || '', thumbnail: video.cover || video.thumbnail || video.image || '', likes: numOr(video.likes, 0), likeCount: numOr(video.likes, 0), comments: numOr(video.comments, 0), commentCount: numOr(video.comments, 0), shares: numOr(video.shares ?? video.sends, 0), sends: numOr(video.sends ?? video.shares, 0), views: viewsNum(video), viewCount: viewsNum(video), duration: video.duration ?? video.durationSec ?? 0, durationSec: video.durationSec ?? video.duration ?? 0, username: video.username || '', handle: video.handle || video.username || '', ownerName: getDisplayName(video), name: getDisplayName(video), userId: video.userId || video.id || '', avatar: video.avatar || video.photo || '', photo: video.avatar || video.photo || '', isFollowing: !!video.isFollowing, isLiked: !!video.isLiked, isSaved: !!video.isSaved, selectedSound: sel, addedSound: sel, addedSoundUrl: getAddedSoundUrl(video), addedSoundUri: getAddedSoundUrl(video), addedSoundTitle: sel?.title || sel?.name || video.addedSoundTitle || '', addedSoundArtist: sel?.artist || video.addedSoundArtist || '', sound: sel?.title || video.sound || '', needLoop: sel?.needLoop ?? video.needLoop ?? true, loopCount: sel?.loopCount ?? video.loopCount ?? 1, originalVol: video.originalVol ?? video.originalVolume ?? 100, addedVol: video.addedVol ?? video.addedVolume ?? 100, isOriginalMuted: video.isOriginalMuted ?? video.originalMuted ?? false, isAddedMuted: video.isAddedMuted ?? video.addedMuted ?? false, filter: video.filter || 'normal', effect: video.effect || 'none', texts: video.texts || [], hashtags: video.hashtags || [] };
+  return { kind: 'short', postType: 'short', type: 'short', id: video.id, postId: video.id, title: video.caption || video.title || 'Short Video', caption: video.caption || video.title || 'Short Video', video: getMixedVideoUrl(video), videoUrl: getMixedVideoUrl(video), videoUri: getMixedVideoUrl(video), cover: video.cover || video.thumbnail || video.image || '', image: video.cover || video.thumbnail || video.image || '', thumbnail: video.cover || video.thumbnail || video.image || '', likes: numOr(video.likes, 0), likeCount: numOr(video.likes, 0), comments: numOr(video.comments, 0), commentCount: numOr(video.comments, 0), shares: numOr(video.shares ?? video.sends, 0), sends: numOr(video.sends ?? video.shares, 0), views: viewsNum(video), viewCount: viewsNum(video), duration: video.duration ?? video.durationSec ?? 0, durationSec: video.durationSec ?? video.duration ?? 0, username: video.username || '', handle: video.handle || video.username || '', ownerName: getDisplayName(video), name: getDisplayName(video), userId: video.userId || video.id || '', avatar: video.avatar || video.photo || '', photo: video.avatar || video.photo || '', isFollowing: !!video.isFollowing, isLiked: !!video.isLiked, isSaved: !!video.isSaved, selectedSound: sel, addedSound: sel, addedSoundUrl: getAddedSoundUrl(video), addedSoundUri: getAddedSoundUrl(video), addedSoundTitle: sel?.title || sel?.name || video.addedSoundTitle || '', addedSoundArtist: sel?.artist || video.addedSoundArtist || '', sound: sel?.title || video.sound || '', needLoop: sel?.needLoop ?? video.needLoop ?? true, loopCount: sel?.loopCount ?? video.loopCount ?? 1, originalVol: video.originalVol ?? video.originalVolume ?? 100, addedVol: video.addedVol ?? video.addedVolume ?? 100, isOriginalMuted: video.isOriginalMuted ?? video.originalMuted ?? false, isAddedMuted: video.isAddedMuted ?? video.addedMuted ?? false, filter: video.filter || 'normal', effect: video.effect || 'none', texts: video.texts || [], hashtags: video.hashtags || [], type: 'short', duration: video.duration ?? video.durationSec ?? 0, durationSec: video.durationSec ?? video.duration ?? 0 };
 };
 export default function ShortsScreen({ route, navigation }) {
   const { height, width } = useWindowDimensions();
@@ -174,7 +215,7 @@ export default function ShortsScreen({ route, navigation }) {
   const [isScreenFocused, setIsScreenFocused] = useState(true);
   const [isLoadingBackend, setIsLoadingBackend] = useState(false);
   const [rotateFix, setRotateFix] = useState(false);
-  useFocusEffect(useCallback(() => { setIsScreenFocused(true); return () => setIsScreenFocused(false); }, []));
+  useEffect(() => { setIsScreenFocused(true); }, []);
   useEffect(() => { (async () => { try { deviceIdRef.current = await getDeviceId(); } catch {} const fresh = getCurrentUserSync(); if (fresh.handle !== '@user') { setCurrentUser(fresh); currentUserRef.current = fresh; return; } try { for (const k of ['nexo_user','user','currentUser','nexo_profile']) { const v = await Storage.getItem(k); if (!v) continue; const u = JSON.parse(v); const uu = u?.user && typeof u.user === 'object' ? u.user : u; if (uu?.username || uu?.handle) { const nu = { name: uu.fullName || uu.name || uu.username, handle: '@' + String(uu.username || uu.handle || '').replace('@','') }; setCurrentUser(nu); currentUserRef.current = nu; break; } } } catch {} })(); }, []);
   const goToUserProfile = useCallback((video) => { if (!video) return; const cleanHandle = String(video.username || video.handle || '@user').replace('@', ''); const displayName = getDisplayName(video); try { navigation.navigate('UserProfile', { userId: video.userId || video.id || cleanHandle, username: getDisplayHandle(video, `@${cleanHandle}`), name: displayName, avatarColor: video.avatarColor || accent, avatarText: (displayName || 'U').charAt(0).toUpperCase(), photo: video.avatar || null, avatarUrl: video.avatar || null, avatar: video.avatar || null, isFollowing: !!video.isFollowing, from: 'Shorts' }); } catch (e) { Alert.alert('Profile', video.username || 'User'); } }, [navigation, accent]);
   const goToNotifications = useCallback(() => { setShowTopMenu(false); setTimeout(() => { try { navigation.navigate('HomeNotification'); } catch (e) { try { navigation.navigate('Notifications'); } catch (e2) { Alert.alert('Notifications', 'Notification page ka route naam check karo'); } } }, 300); }, [navigation]);
@@ -313,9 +354,11 @@ export default function ShortsScreen({ route, navigation }) {
     </SafeAreaView>
   );
 }
+
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#000' },
-  page: { width, height, backgroundColor: '#000', overflow: 'hidden' },
+  page: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
   top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, paddingTop: 34 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10 },
   backBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', alignItems: 'center', zIndex: 2 },
@@ -351,7 +394,7 @@ const styles = StyleSheet.create({
   bSound: { color: 'white', fontSize: 12, fontWeight: '600', flex: 1, textShadowColor: 'rgba(0,0,0,0.9)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
   addedBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
   addedBadgeTxt: { color: 'white', fontSize: 8, fontWeight: '800', letterSpacing: 0.5 },
-  adPage: { width, height, backgroundColor: '#0A0A0A', justifyContent: 'space-between' },
+  adPage: { flex: 1, backgroundColor: '#0A0A0A', justifyContent: 'space-between' },
   adOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.55)' },
   adGradient: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.25)' },
   adTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingTop: 44, zIndex: 2 },

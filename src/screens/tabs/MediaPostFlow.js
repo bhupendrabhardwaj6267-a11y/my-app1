@@ -123,7 +123,6 @@ export default function MediaPostFlow({ navigation, route }) {
       navigation.navigate(name);
     } catch (e) { Alert.alert('Navigation', name + ' screen App.js me check karo'); }
   };
-  // ✅ FIX - Bar ab fix jagah pe - Neeche chipka hua, beech me udega nahi
   const BottomNav = ({ active }) => (
     <View style={[styles.bottomTabs, { borderTopColor: DS.border, backgroundColor: DS.bg }]}>
       <Pressable onPress={() => goBottom('Home')} hitSlop={12} style={styles.bottomIconBtn}>
@@ -184,6 +183,8 @@ export default function MediaPostFlow({ navigation, route }) {
       const name = u?.fullName || u?.name || u?.username || displayName;
 
       setProgress(40);
+      // ✅ FIX - Rasta 1: Cloudinary upload hata diya, seedha file backend ko bhejo
+      // Backend ko file chahiye, link nahi - isliye selected hi bhejo
       const backendRes = await createMediaPost({
         images: selected,
         caption, hashtags, location: '', audience,
@@ -281,7 +282,6 @@ export default function MediaPostFlow({ navigation, route }) {
     </View>
   );
 
-  // ✅ FIX - Pick wale FIRST page se Bottom Icon hata diya - Is screen me iski jarurat nahi
   if (step === 'upload') {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
@@ -310,7 +310,6 @@ export default function MediaPostFlow({ navigation, route }) {
           }} />
         )}
         <View style={[styles.bottomCountBar, { backgroundColor: DS.bg }]}><Text style={{ color: DS.sub, textAlign: 'center', fontSize: 12 }}>{selected.length}/10 selected</Text></View>
-        {/* ✅ Yaha BottomNav NAHI hai - Pick wale page se hata diya */}
       </SafeAreaView>
     );
   }
@@ -321,7 +320,6 @@ export default function MediaPostFlow({ navigation, route }) {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Adjust Photo" onBack={() => setStep('upload')} onNext={() => setStep('filter')} />
-        {/* ✅ FIX - ScrollView ko flex:1 diya, taaki Bottom Bar neeche chipke, beech me ude nahi */}
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           <View style={[styles.card, { backgroundColor: DS.card, borderColor: DS.border, alignItems: 'center' }]}>
             <Image source={{ uri: curImg }} style={{ width: '100%', aspectRatio: aspect, borderRadius: 12, backgroundColor: DS.card2, opacity: 0.5 + brightness / 100 }} resizeMode="cover" />
@@ -518,7 +516,6 @@ const styles = StyleSheet.create({
   modalBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
   modalCard: { borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16, paddingBottom: 30, maxHeight: '70%' },
   bottomCountBar: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 20 },
-  // ✅ FIX - Bottom Bar ab fix jagah pe - Neeche chipka, upar udega nahi, Back button se 20px upar
   bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
   bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
   tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

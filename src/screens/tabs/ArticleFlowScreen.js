@@ -1,7 +1,7 @@
 // File Name: ArticleFlow.js
 // Path: src/screens/tabs/ArticleFlow.js
-// Kaam: Article - Cover + Title + Kahani -> BACKEND -> Profile + Home DONO me dikhega!
-// FIX: Bottom Icon - Media jaisa - Cover page se hataya, baaki me fix jagah pe chipkaya + Gap + Scroll fit
+// Kaam: Article - Cover + Title + Kahani -> CLOUDINARY -> BACKEND -> Profile + Home DONO me dikhega!
+// FIX: Cloudinary Connect - Cover pehle Cloudinary pe jayega, fir uska https link backend ko jayega
 
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView, Image, TextInput, Alert } from 'react-native';
@@ -19,6 +19,10 @@ const MAX_COVER_MB = 5;
 const MAX_POST_MB = 10;
 const MAX_CONTENT = 3000;
 const PREVIEW_LIMIT = 180;
+
+// ✅ CLOUDINARY - Yaha apna Cloud Name + Preset daalo
+const CLOUDINARY_CLOUD_NAME = 'h2yoovkw';
+const CLOUDINARY_UPLOAD_PRESET = 'nexo_shorts'; // Agar tera preset alag hai to yaha badal dena
 
 const unwrapUser = (u) => {
   if (!u || typeof u !== 'object') return null;
@@ -90,6 +94,34 @@ const firstImage = (p) => {
   return p.coverImage || p.cover || p.image || p.thumbnail || p.thumbnailUrl || null;
 };
 
+// ✅ FIXED - XHR wala upload - FileSystem wala hata diya, isi me problem tha
+const uploadCoverToCloudinary = async (localUri) => {
+  if (!localUri) return null;
+  if (String(localUri).startsWith('http')) return localUri;
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`);
+    xhr.onload = () => {
+      try {
+        const j = JSON.parse(xhr.responseText || '{}');
+        if (j.secure_url) resolve(j.secure_url);
+        else reject(new Error(j?.error?.message || 'Cloudinary upload fail hua'));
+      } catch (e) { reject(e); }
+    };
+    xhr.onerror = () => reject(new Error('Network fail - Internet check karo'));
+    const form = new FormData();
+    form.append('file', {
+      uri: localUri,
+      type: 'image/jpeg',
+      name: `article_cover_${Date.now()}.jpg`,
+    });
+    form.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+    form.append('folder', 'nexo/articles');
+    xhr.send(form);
+  });
+};
+
 export default function ArticleFlow({ navigation, route }) {
   const theme = useTheme() || {};
   const isDark = theme.isDark === true || theme.darkMode === true || theme.dark === true;
@@ -135,7 +167,6 @@ export default function ArticleFlow({ navigation, route }) {
   const displayUsername = (currentUser?.username || currentUser?.handle || route?.params?.username || 'nexo.user').replace('@', '');
   const displayInitial = (displayName || 'N').charAt(0).toUpperCase();
 
-  // ✅ FIX - Bottom 5 Icon - Media jaisa - Navigate Fix
   const goBottom = (name) => {
     try {
       if (name === 'Upload') { navigation.navigate('Upload'); return; }
@@ -230,13 +261,28 @@ export default function ArticleFlow({ navigation, route }) {
       const userId = u?.id || u?._id || u?.userId || '';
       const name = pickRealName(u) || username || displayName;
 
-      setProgress(40);
+      setProgress(25);
 
+      // ✅ STEP 1 - PEHLE Cover Cloudinary pe upload karo
+      let cloudCover = cover;
+      try {
+        cloudCover = await uploadCoverToCloudinary(cover);
+      } catch (e) {
+        console.log('Cloudinary cover FAIL:', e?.message);
+        setIsPublishing(false);
+        setProgress(0);
+        Alert.alert('Cover Upload Fail', e?.message || 'Cover Cloudinary pe nahi gaya.\n\nPreset ka naam check karo - nexo_upload hai ya kuch aur?');
+        return;
+      }
+
+      setProgress(50);
+
+      // ✅ STEP 2 - Ab Cloudinary wala https link backend ko bhejo, file:// nahi
       let backendPost = null;
       try {
         backendPost = await createArticlePost({
           title, subtitle, content, category,
-          cover, coverImage: cover, image: cover, images: [cover],
+          cover: cloudCover, coverImage: cloudCover, image: cloudCover, images: [cloudCover],
           username, userId, name,
           sizeMB: parseFloat(getPostMB()),
           coverSizeMB: coverMB,
@@ -263,7 +309,7 @@ export default function ArticleFlow({ navigation, route }) {
 
       const words = content.split(' ').filter(w => w).length;
       const mins = Math.max(1, Math.ceil(words / 150));
-      const finalCover = firstImage(realPost) || cover;
+      const finalCover = firstImage(realPost) || cloudCover;
       const finalName = pickRealName(realPost) || name;
       const finalUsername = (realPost?.username || username).replace('@', '');
 
@@ -319,7 +365,6 @@ export default function ArticleFlow({ navigation, route }) {
     </View>
   );
 
-  // ✅ FIX - Header me gap - Back / Title / Next takrayenge nahi
   const Header = ({ title, onBack, onNext, nextLabel }) => (
     <View style={styles.header}>
       <Pressable onPress={onBack} hitSlop={12} style={styles.backBtn}><Ionicons name={step === 0 ? 'close' : 'arrow-back'} size={24} color={DS.text} /></Pressable>
@@ -358,7 +403,6 @@ export default function ArticleFlow({ navigation, route }) {
       <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
         <Header title="Preview" onBack={() => setStep(1)} onNext={isPublishing ? null : handlePublish} nextLabel={isPublishing ? 'Publishing...' : 'Publish'} />
         <ProgressBar />
-        {/* ✅ FIX - ScrollView flex:1 - Bar neeche fix rahega, content uske neeche nahi dubega */}
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 10 }}>
             <Ionicons name="eye-outline" size={14} color={DS.sub} />
@@ -442,7 +486,6 @@ export default function ArticleFlow({ navigation, route }) {
     );
   }
 
-  // ✅ FIX - Cover wale FIRST page se Bottom Icon hata diya - Is screen me iski jarurat nahi, Media jaisa
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: DS.bg }]}>
       <Header title="New Article" onBack={() => navigation.goBack()} onNext={cover ? handleNext : null} nextLabel={cover ? 'Write' : null} />
@@ -478,7 +521,6 @@ export default function ArticleFlow({ navigation, route }) {
         {cover ? <Pressable onPress={handleNext} style={[styles.bigBtn, { backgroundColor: DS.purple, marginTop: 16, flexDirection: 'row', gap: 8 }]}><Text style={styles.bigBtnText}>Next - Write Article</Text><Ionicons name="arrow-forward" size={18} color="#fff" /></Pressable> : null}
         <View style={{ height: 20 }} />
       </ScrollView>
-      {/* ✅ Yaha BottomNav NAHI hai - Cover wale page se hata diya */}
     </SafeAreaView>
   );
 }
@@ -505,7 +547,6 @@ const styles = StyleSheet.create({
   miniPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12 },
   numBadge: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' },
   numText: { color: '#fff', fontSize: 12, fontWeight: '800' },
-  // ✅ FIX - Bottom 5 Icon - Media jaisa - Neeche fix, Back button se 20px upar, udega nahi
   bottomTabs: { flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', paddingVertical: 12, paddingBottom: 24, borderTopWidth: 1 },
   bottomIconBtn: { width: 48, height: 44, alignItems: 'center', justifyContent: 'center' },
   tabPlus: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

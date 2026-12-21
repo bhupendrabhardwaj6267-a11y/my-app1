@@ -1,17 +1,22 @@
-// src/screens/Call/AudioCall.js - FINAL - PREMIUM UI + DONO SIDE CUT FIX
+// src/screens/Call/AudioCall.js - FINAL - REAL WebRTC + Socket Signaling
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, Animated, Alert, Vibration } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-audio';
-import { startCall, getCallStatus, acceptCall, endCallApi } from '../../api';
+import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, mediaDevices } from 'react-native-webrtc';
+import { startCall, getCallStatus, acceptCall, endCallApi, getCallSocket } from '../../api';
 import { getProfile } from '../../ProfileStore';
 const { width: W, height: H } = Dimensions.get('window');
+
+// ✅ Google ka Free STUN - Alag-alag Net pe bhi connect karayega
+const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
 
 export default function AudioCall({ navigation, route }) {
   const name = route?.params?.name || 'NEXO User';
   const toUsername = String(route?.params?.username || route?.params?.toUsername || route?.params?.handle || route?.params?.name || '').replace(/@/g, '').toLowerCase();
   const fromUsername = String(route?.params?.from || route?.params?.fromUsername || route?.params?.caller || '').replace(/@/g, '').toLowerCase();
   const incomingCallId = route?.params?.callId || null;
+  const incomingOffer = route?.params?.offer || null;
   const isIncoming = !!incomingCallId || route?.params?.isIncoming === true || route?.params?.incoming === true;
   const initial = name?.charAt(0)?.toUpperCase() || 'N';
 
@@ -31,6 +36,12 @@ export default function AudioCall({ navigation, route }) {
   const endedRef = useRef(false);
   const statusRef = useRef(isIncoming ? 'Incoming call...' : 'Calling...');
   const setStatusBoth = (s) => { statusRef.current = s; setStatus(s); };
+
+  // ✅ WebRTC ke liye
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const socketRef = useRef(null);
+  const remoteUserRef = useRef(isIncoming ? fromUsername : toUsername);
 
   useEffect(() => {
     Animated.loop(Animated.sequence([
@@ -62,11 +73,50 @@ export default function AudioCall({ navigation, route }) {
     try { Vibration.cancel(); } catch {}
   };
 
+  // ✅ FIX 1 - Asli Mic Stream + Peer Connection banao
+  const createPeer = async () => {
+    if (pcRef.current) return pcRef.current;
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    pcRef.current = pc;
+
+    // Mic se awaaz lo
+    try {
+      const stream = await mediaDevices.getUserMedia({ audio: true, video: false });
+      localStreamRef.current = stream;
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+    } catch (e) { console.log('Mic fail:', e); }
+
+    // Dusre ki awaaz aayi to suno
+    pc.ontrack = (event) => {
+      console.log('Remote audio aa gaya ✅');
+      if (statusRef.current !== 'Connected') setStatusBoth('Connected');
+    };
+
+    // Network ka rasta (ICE) dusre ko bhejo
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.emit('call:ice', { to: remoteUserRef.current, candidate: event.candidate });
+      }
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') { stopRing(); setStatusBoth('Connected'); }
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') console.log('Call disconnect:', pc.connectionState);
+    };
+    return pc;
+  };
+
+  const cleanupCall = async () => {
+    try { localStreamRef.current?.getTracks()?.forEach(t => t.stop()); } catch {}
+    try { pcRef.current?.close(); } catch {}
+    pcRef.current = null; localStreamRef.current = null;
+    try { socketRef.current?.disconnect(); } catch {}
+  };
+
   const safeGoBack = () => {
     if (endedRef.current) return;
     endedRef.current = true;
     if (pollRef.current) clearInterval(pollRef.current);
-    stopRing();
+    stopRing(); cleanupCall();
     navigation?.goBack?.();
   };
 
@@ -77,13 +127,9 @@ export default function AudioCall({ navigation, route }) {
       try {
         const s = await getCallStatus(id);
         const st = s?.call?.status;
-        if (st === 'connected') {
-          await stopRing();
-          setStatusBoth('Connected');
-        }
+        if (st === 'connected') { await stopRing(); setStatusBoth('Connected'); }
         if (st === 'rejected' || st === 'ended') {
-          await stopRing();
-          clearInterval(pollRef.current);
+          await stopRing(); clearInterval(pollRef.current);
           Alert.alert('Call', st === 'rejected' ? 'Call reject ho gaya' : 'Dusre ne call kaat diya', [{ text: 'OK', onPress: () => safeGoBack() }]);
           setTimeout(() => safeGoBack(), 1000);
         }
@@ -95,9 +141,45 @@ export default function AudioCall({ navigation, route }) {
     let alive = true;
     let timeoutTimer = null;
     const init = async () => {
+      // ✅ Socket connect karo - Isi se dusre phone tak Call jayega
+      const socket = getCallSocket(myUsername);
+      socketRef.current = socket;
+
+      // ✅ Dusre ne Offer bheja (Incoming) to Answer banao
+      socket.on('call:offer', async ({ from, offer, callId: cid }) => {
+        if (!alive || endedRef.current) return;
+        remoteUserRef.current = String(from || '').toLowerCase();
+        if (cid) setCallId(cid);
+        const pc = await createPeer();
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('call:answer', { to: remoteUserRef.current, answer, callId: cid });
+      });
+
+      // ✅ Dusre ne Answer bheja (Outgoing) to Connect karo
+      socket.on('call:answer', async ({ answer }) => {
+        try { await pcRef.current?.setRemoteDescription(new RTCSessionDescription(answer)); } catch {}
+      });
+
+      // ✅ ICE aaya to add karo
+      socket.on('call:ice', async ({ candidate }) => {
+        try { if (candidate) await pcRef.current?.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+      });
+
+      socket.on('call:end', () => { stopRing(); safeGoBack(); });
+
       if (isIncoming) {
         startRing();
         if (incomingCallId) startPolling(incomingCallId);
+        // Agar Offer pehle se params me aaya hai to turant Answer banao
+        if (incomingOffer) {
+          const pc = await createPeer();
+          await pc.setRemoteDescription(new RTCSessionDescription(incomingOffer));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('call:answer', { to: remoteUserRef.current, answer, callId: incomingCallId });
+        }
         timeoutTimer = setTimeout(async () => {
           if (!alive || endedRef.current) return;
           if (statusRef.current !== 'Connected') {
@@ -116,6 +198,13 @@ export default function AudioCall({ navigation, route }) {
       if (!id) { Alert.alert('Call', 'Call start nahi hua, backend check karo'); safeGoBack(); return; }
       if (alive) setCallId(id);
       startPolling(id);
+
+      // ✅ FIX 2 - Outgoing me Offer banao aur Socket se bhejo, tabhi dusre phone pe jayega
+      const pc = await createPeer();
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('call:offer', { to: toUsername, offer, callId: id });
+
       timeoutTimer = setTimeout(async () => {
         if (!alive || endedRef.current) return;
         if (statusRef.current !== 'Connected') {
@@ -127,12 +216,24 @@ export default function AudioCall({ navigation, route }) {
       }, 30000);
     };
     init();
-    return () => { alive = false; if (pollRef.current) clearInterval(pollRef.current); if (timeoutTimer) clearTimeout(timeoutTimer); stopRing(); };
+    return () => { alive = false; if (pollRef.current) clearInterval(pollRef.current); if (timeoutTimer) clearTimeout(timeoutTimer); stopRing(); cleanupCall(); };
   }, []);
 
   const mm = Math.floor(sec / 60).toString().padStart(2, '0');
   const ss = (sec % 60).toString().padStart(2, '0');
-  const toggleMute = () => { setMicOn(!micOn); setIsMuted(!isMuted); };
+
+  // ✅ FIX 3 - Mute ab asli Mic band karega, sirf UI nahi
+  const toggleMute = () => {
+    const next = !micOn;
+    setMicOn(next); setIsMuted(!next);
+    try { localStreamRef.current?.getAudioTracks()?.forEach(t => { t.enabled = next; }); } catch {}
+  };
+
+  // ✅ Speaker ab asli Audio Mode badlega
+  const toggleSpeaker = async () => {
+    const next = !speakerOn; setSpeakerOn(next);
+    try { await Audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: true, shouldRouteThroughEarpiece: !next }); } catch {}
+  };
 
   const onAccept = async () => {
     if (callId) await acceptCall(callId);
@@ -142,16 +243,15 @@ export default function AudioCall({ navigation, route }) {
   };
   const onReject = async () => {
     if (callId) await endCallApi(callId, 'rejected');
-    await stopRing();
-    safeGoBack();
+    try { socketRef.current?.emit('call:end', { to: remoteUserRef.current, callId }); } catch {}
+    await stopRing(); safeGoBack();
   };
   const endCall = async () => {
     if (callId) await endCallApi(callId, 'ended');
-    await stopRing();
-    safeGoBack();
+    try { socketRef.current?.emit('call:end', { to: remoteUserRef.current, callId }); } catch {}
+    await stopRing(); safeGoBack();
   };
 
-  // ✅ UI - Incoming aur Outgoing dono ek jaisa
   const displayName = name;
   const displayHandle = isIncoming ? (fromUsername ? '@' + fromUsername : '@' + toUsername) : (toUsername ? '@' + toUsername : fromUsername ? '@' + fromUsername : '@nexo');
   const isRinging = status !== 'Connected';
@@ -161,15 +261,11 @@ export default function AudioCall({ navigation, route }) {
       <StatusBar barStyle="light-content" backgroundColor="#0B0B0F" />
       <View style={styles.bgGlow} />
       <View style={styles.bgGlow2} />
-
-      {/* TOP */}
       <View style={styles.topBar}>
         <TouchableOpacity onPress={endCall} style={styles.topBtn}><Ionicons name="chevron-down" size={24} color="#fff" /></TouchableOpacity>
         <View style={styles.encPill}><Ionicons name="lock-closed" size={11} color="#34C759" /><Text style={styles.encText}>End-to-end encrypted</Text></View>
         <View style={{ width: 40 }} />
       </View>
-
-      {/* CENTER - Dono me same */}
       <View style={styles.center}>
         <Animated.View style={[styles.avatarWrap, { transform: [{ scale: pulse }] }]}>
           <View style={styles.avatar}><Text style={styles.avatarText}>{initial}</Text></View>
@@ -186,12 +282,8 @@ export default function AudioCall({ navigation, route }) {
         {status === 'Connected' ? <Text style={styles.callingSub}>HD Voice • NEXO Call</Text> : null}
         {isMuted && status === 'Connected' && (<View style={styles.mutedBadge}><Ionicons name="mic-off" size={13} color="#FF453A" /><Text style={styles.mutedText}>Muted</Text></View>)}
       </View>
-
       {keypad && (<View style={styles.keypad}>{['1','2','3','4','5','6','7','8','9','*','0','#'].map((k) => (<TouchableOpacity key={k} style={styles.keyBtn}><Text style={styles.keyText}>{k}</Text></TouchableOpacity>))}</View>)}
-
-      {/* BOTTOM */}
       <View style={styles.bottom}>
-        {/* INCOMING - WhatsApp jaisa, bada-bada */}
         {isIncoming && isRinging ? (
           <View style={styles.incomingRow}>
             <View style={styles.incomingItem}>
@@ -209,7 +301,6 @@ export default function AudioCall({ navigation, route }) {
           </View>
         ) : (
           <>
-            {/* OUTGOING / CONNECTED - Same layout */}
             <View style={styles.controlsRow}>
               <View style={styles.ctrlItem}>
                 <TouchableOpacity onPress={toggleMute} style={[styles.ctrlBtn, !micOn && styles.ctrlBtnOff]}><Ionicons name={micOn ? 'mic' : 'mic-off'} size={24} color={micOn ? '#fff' : '#000'} /></TouchableOpacity>
@@ -220,7 +311,7 @@ export default function AudioCall({ navigation, route }) {
                 <Text style={styles.ctrlLabel}>Keypad</Text>
               </View>
               <View style={styles.ctrlItem}>
-                <TouchableOpacity onPress={() => setSpeakerOn(!speakerOn)} style={[styles.ctrlBtn, speakerOn && styles.ctrlBtnActive]}><Ionicons name={speakerOn ? 'volume-high' : 'volume-medium'} size={24} color="#fff" /></TouchableOpacity>
+                <TouchableOpacity onPress={toggleSpeaker} style={[styles.ctrlBtn, speakerOn && styles.ctrlBtnActive]}><Ionicons name={speakerOn ? 'volume-high' : 'volume-medium'} size={24} color="#fff" /></TouchableOpacity>
                 <Text style={styles.ctrlLabel}>Speaker</Text>
               </View>
               <View style={styles.ctrlItem}>

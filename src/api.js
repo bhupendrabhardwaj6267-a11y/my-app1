@@ -1,5 +1,7 @@
 // src/api.js - NEXO API - FINAL FIXED - Render + Security + Chat Upload + Sound
+import io from 'socket.io-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
 
 // ✅ FIX - Local IP HATA DIYA - Ab Render wala HTTPS chalega, sab phone pe chalega
 export const API_URL = 'https://nexo-backend-3pff.onrender.com';
@@ -72,9 +74,31 @@ const normalizeUser = (u) => {
 };
 const normalizeFollowList = (j, key) => { let list = []; if (Array.isArray(j)) list = j; else if (Array.isArray(j?.[key])) list = j[key]; else if (Array.isArray(j?.users)) list = j.users; else if (Array.isArray(j?.data)) list = j.data; const seen = new Set(); const out = []; for (const item of list) { const norm = normalizeUser(item); if (!norm || !norm.username) continue; const k = String(norm.username).toLowerCase(); if (seen.has(k)) continue; seen.add(k); out.push(norm); } return out; };
 
+let socket = null;
+export const getCallSocket = (username) => {
+  if (socket?.connected) return socket;
+  socket = io(API_URL.replace(/\/api\/?$/, ''), { transports: ['websocket'] });
+  socket.on('connect', () => {
+    socket.emit('join', String(username || '').toLowerCase());
+  });
+  return socket;
+};
+
 // ✅ CALLS - Ek hi copy
 export async function startCall(from, to, type = 'audio') { return safe(async () => { const r = await apiFetch(apiUrl('/calls/start'), { method: 'POST', body: JSON.stringify({ from: cleanHandle(from), to: cleanHandle(to), type }) }); const j = await r.json().catch(() => ({})); if (j?.call) return j; return { call: { id: 'local_' + Date.now(), status: 'ringing' } }; }, { call: { id: 'local_' + Date.now(), status: 'ringing' } }); }
 export async function getCallStatus(callId) { if (!callId || String(callId).startsWith('local_')) return { call: { status: 'ringing' } }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/' + encodeURIComponent(callId) + '/status')); const j = await r.json().catch(() => ({})); return j?.call ? j : { call: { status: 'ringing' } }; }, { call: { status: 'ringing' } }); }
+export const sendSignal = async (callId, type, data, from = '') => {
+  const r = await fetch(`${API}/api/calls/signal`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ callId, type, data, from })
+  });
+  return r.json();
+};
+
+export const getSignals = async (callId) => {
+  const r = await fetch(`${API}/api/calls/signal/${callId}`);
+  return r.json();
+};
 export async function acceptCall(callId) { if (!callId || String(callId).startsWith('local_')) return { success: true }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/' + encodeURIComponent(callId) + '/accept'), { method: 'POST', body: JSON.stringify({}) }); return await r.json().catch(() => ({ success: true })); }, { success: true }); }
 export async function endCallApi(callId, status = 'ended') { if (!callId || String(callId).startsWith('local_')) return { success: true }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/' + encodeURIComponent(callId) + '/end'), { method: 'POST', body: JSON.stringify({ status }) }); return await r.json().catch(() => ({ success: true })); }, { success: true }); }
 export async function getIncomingCall(to) { const clean = cleanHandle(to); if (!clean) return { success: true, call: null }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/incoming?to=' + encodeURIComponent(clean))); const j = await r.json().catch(() => ({})); return { success: true, call: j?.call || null }; }, { success: true, call: null }); }
@@ -167,9 +191,68 @@ export async function sendMention(videoId, from, mentions, extra = {}) { try { c
 export async function saveVideo(videoId, user, willSave) { return safe(async () => { const r = await apiFetch(API_URL + '/videos/' + encodeURIComponent(videoId) + '/save', { method: 'POST', body: JSON.stringify({ user: cleanHandle(user), willSave: willSave !== undefined ? !!willSave : true }) }); return r.json(); }, { success: false }); }
 export async function createPostWithTags(post) { return safe(async () => { const r = await apiFetch(API_URL + '/posts', { method: 'POST', body: JSON.stringify(post) }); return r.json(); }, { success: false }); }
 export async function uploadPostWithTags(post) { const res = await createPostWithTags(post); const postId = res?.post?.id || post?.id; if (postId && post?.taggedPeople?.length > 0) { try { await saveVideoTags(postId, post.taggedPeople, post.username, post.caption || post.title, post); } catch {} } return res; }
-export async function uploadLongVideo({ videoUri, title, description, tags, duration, chapters, category, selectedCover, quality, visibility, audience, commentSetting, isMonetized, username, userId, name, fullName, photo }) { const finalDuration = Math.floor(Number(duration) || 0); const thumbUri = selectedCover || ''; const isLocalThumb = thumbUri && (thumbUri.startsWith('file://') || thumbUri.startsWith('content://')); const form = new FormData(); form.append('video', { uri: videoUri, name: 'video.mp4', type: 'video/mp4' }); if (isLocalThumb) form.append('thumbnail', { uri: thumbUri, name: 'thumbnail.jpg', type: 'image/jpeg' }); if (!isLocalThumb && thumbUri) form.append('thumbnailUrl', thumbUri); form.append('title', title || 'My Long Video'); form.append('description', description || ''); form.append('tags', tags || ''); form.append('duration', String(finalDuration)); form.append('chapters', JSON.stringify(chapters || [])); form.append('category', category || 'Entertainment'); form.append('quality', quality || '1080p'); form.append('visibility', visibility || 'public'); form.append('audience', audience || 'everyone'); form.append('commentSetting', commentSetting || 'all'); form.append('isMonetized', String(isMonetized ? 1 : 0)); form.append('type', 'long'); const finalUsername = cleanUser(username) || ''; const finalName = String(name || fullName || '').trim() || finalUsername; form.append('username', finalUsername); form.append('userId', userId || ''); form.append('name', finalName); if (photo) form.append('photo', photo); const { ok, json } = await postFormDataXHR(apiUrl('/posts/long'), form); if (!ok || json?.success === false) throw new Error(json?.message || 'Upload failed'); return normalizeVideo(json?.post || json?.video || json); }
+export async function uploadLongVideo({ videoUri, title, description, tags, duration, chapters, category, selectedCover, quality, visibility, audience, commentSetting, isMonetized, username, userId, name, fullName, photo }) {
+  const finalDuration = Math.floor(Number(duration) || 0);
+  const thumbUri = selectedCover || '';
+  const isLocalThumb = thumbUri && (thumbUri.startsWith('file://') || thumbUri.startsWith('content://'));
+  const form = new FormData();
+  form.append('video', { uri: videoUri, name: 'video.mp4', type: 'video/mp4' });
+  if (isLocalThumb) form.append('thumbnail', { uri: thumbUri, name: 'thumbnail.jpg', type: 'image/jpeg' });
+  if (!isLocalThumb && thumbUri) {
+    // ✅ FIX - Cloudinary wala link hai to har naam se bhejo, backend jo bhi dhoondhe mil jaye
+    form.append('thumbnailUrl', thumbUri);
+    form.append('thumbnail', thumbUri);
+    form.append('cover', thumbUri);
+    form.append('coverImage', thumbUri);
+    form.append('image', thumbUri);
+    form.append('selectedCover', thumbUri);
+  }
+  form.append('title', title || 'My Long Video');
+  form.append('description', description || '');
+  form.append('tags', tags || '');
+  form.append('duration', String(finalDuration));
+  form.append('chapters', JSON.stringify(chapters || []));
+  form.append('category', category || 'Entertainment');
+  form.append('quality', quality || '1080p');
+  form.append('visibility', visibility || 'public');
+  form.append('audience', audience || 'everyone');
+  form.append('commentSetting', commentSetting || 'all');
+  form.append('isMonetized', String(isMonetized ? 1 : 0));
+  form.append('type', 'long');
+  const finalUsername = cleanUser(username) || '';
+  const finalName = String(name || fullName || '').trim() || finalUsername;
+  form.append('username', finalUsername);
+  form.append('userId', userId || '');
+  form.append('name', finalName);
+  if (photo) form.append('photo', photo);
+  const { ok, json } = await postFormDataXHR(apiUrl('/posts/long'), form);
+  if (!ok || json?.success === false) throw new Error(json?.message || 'Upload failed');
+  return normalizeVideo(json?.post || json?.video || json);
+}
 export const NexoApi = { login: loginUser, signup: signupUser, loginUser, signupUser, getPosts, getUserPosts, getUser, getUserByUsername: getUser, createPost, createMediaPost, likePost, viewPost, viewVideo, getPostById, getDeviceId, getAllUsers, getUsers: getAllUsers, searchUsers, getNotifications, sendNotification, markNotificationsRead, getFollowing, getFollowers, checkFollow, followUser, unfollowUser, shareVideo, getShares, sendChat, getChats, getChatMedia, deleteChatMedia, getComments, getVideoComments, addComment, addVideoComment, likeComment, likeVideoComment, deleteComment, getCommentCount, sendReport, report: sendReport, reportPost, reportVideo, blockUser, unblockUser, getBlocked, getShorts, getLongVideos, getVideos, saveVideo, searchTagPeople, saveVideoTags, getVideoTags, sendMention, uploadLongVideo, createPostWithTags, uploadPostWithTags, updateProfile, updateUser, uploadCover, uploadAvatar, saveInterests, getInterests, changePassword, deactivateAccount, reactivateAccount, deleteAccount, downloadMyData, getPrivacy, savePrivacy, getSecurity, saveSecurity, getSessions, logoutSession, logoutAllSessions, getNotificationSettings, saveNotificationSettings, getChatSettings, saveChatSettings, getAppearanceSettings, saveAppearanceSettings, getContentPrefs, saveContentPrefs, getDataStorage, saveDataStorage, getSavedPosts, toggleSavePost, getArchivedPosts, toggleArchivePost, deletePost, submitRating, getRatings, getAppStats, getAppVersion, getAdsConfig, getReports, getChatMenuSettings, updateChatMute, updateChatFavourite, blockChatUser, clearChatMessages, getDisappearingSetting, saveDisappearingSetting, startCall, getCallStatus, acceptCall, endCallApi, getIncomingCall, uploadChatMedia, get: async (path) => safe(async () => { const r = await apiFetch(API_URL + path); return r.json(); }, null), post: async (path, body) => safe(async () => { const r = await apiFetch(API_URL + path, { method: 'POST', body: JSON.stringify(body || {}) }); return r.json(); }, { success: false }), getVideo: async (id) => safe(async () => { const r = await apiFetch(API_URL + '/videos/' + encodeURIComponent(id)); const j = await r.json(); return normalizeVideo(j.video || j || null); }, null) };
-export const createArticlePost = async (data) => { const form = new FormData(); form.append('title', data.title); form.append('subtitle', data.subtitle || ''); form.append('content', data.content || ''); form.append('category', data.category || 'Technology'); form.append('username', cleanUser(data.username) || ''); form.append('name', data.name || data.username || ''); if (data.cover && typeof data.cover === 'string' && !data.cover.startsWith('http')) { const name = data.cover.split('/').pop() || 'cover.jpg'; form.append('cover', { uri: data.cover, name, type: 'image/jpeg' }); } else if (data.cover) { form.append('coverUrl', data.cover); } const { ok, json } = await postFormDataXHR(apiUrl('/posts/article'), form); if (!ok || !json.success) throw new Error(json.message || 'Article upload failed'); return normalizeVideo(json.post || json.data); };
+export const createArticlePost = async (data) => {
+  const form = new FormData();
+  form.append('title', data.title);
+  form.append('subtitle', data.subtitle || '');
+  form.append('content', data.content || '');
+  form.append('category', data.category || 'Technology');
+  form.append('username', cleanUser(data.username) || '');
+  form.append('name', data.name || data.username || '');
+  if (data.cover && typeof data.cover === 'string' && !data.cover.startsWith('http')) {
+    const name = data.cover.split('/').pop() || 'cover.jpg';
+    form.append('cover', { uri: data.cover, name, type: 'image/jpeg' });
+  } else if (data.cover) {
+    // ✅ FIX - Cloudinary wala https link hai to usko bhi 'cover' naam se bhejo, 'coverUrl' se nahi
+    // Backend ko 'cover' hi chahiye, isliye teeno naam se bhej diya taaki backend jo bhi dhoondhe mil jaye
+    form.append('cover', data.cover);
+    form.append('coverUrl', data.cover);
+    form.append('coverImage', data.cover);
+    form.append('image', data.cover);
+  }
+  const { ok, json } = await postFormDataXHR(apiUrl('/posts/article'), form);
+  if (!ok || !json.success) throw new Error(json.message || 'Article upload failed');
+  return normalizeVideo(json.post || json.data);
+};
 export const removeFollower = async (myUsername, followerUsername) => { try { const cleanMe = cleanHandle(myUsername); const cleanFollower = cleanHandle(followerUsername); const r = await apiFetch(API_URL + '/users/' + encodeURIComponent(cleanMe) + '/remove-follower', { method: 'POST', body: JSON.stringify({ follower: cleanFollower }) }); return await r.json().catch(() => ({})); } catch { return { success: false }; } };
 export async function submitRating(rating, username) { try { const r = await apiFetch(apiUrl('/ratings'), { method: 'POST', body: JSON.stringify({ rating: Number(rating) || 0, stars: Number(rating) || 0, username: cleanHandle(username) }) }); return await r.json().catch(() => ({})); } catch { return { success: false }; } }
 export async function getRatings() { try { const r = await apiFetch(apiUrl('/ratings')); return await r.json().catch(() => ({})); } catch { return { success: false, ratings: [] }; } }

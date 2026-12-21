@@ -6,11 +6,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "my-app1",
-    "splash": {
-      "image": "./assets/images/nexo_final.jpg",
-      "resizeMode": "contain",
-      "backgroundColor": "#000000"
-    },
     "android": {
       "package": "com.nexo.myapp1",
       "softwareKeyboardLayoutMode": "pan",
@@ -63,7 +58,17 @@
       "expo-speech-recognition",
       "expo-status-bar",
       "expo-sqlite",
-      "expo-router"
+      "expo-router",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/nexo_final.jpg",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#000000"
+        }
+      ]
     ],
     "extra": {
       "eas": {
