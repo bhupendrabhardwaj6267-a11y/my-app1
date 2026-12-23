@@ -102,7 +102,20 @@ export async function getIncomingCall(to) { const clean = cleanHandle(to); if (!
 
 // ✅ AUTH - Token save karo, warna hacker bina login ke data nikal lega
 export async function loginUser(username, password) { return safe(async () => { const res = await apiFetch('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) }); const j = await res.json(); if (j?.token) await saveToken(j.token); if (j?.user) j.user = normalizeUser(j.user); return j; }, { success: false, message: 'Backend nahi chal raha' }); }
-export async function signupUser(fullName, username, mobile, password) { return safe(async () => { const res = await apiFetch('/api/signup', { method: 'POST', body: JSON.stringify({ fullName, username, mobile, password }) }); const j = await res.json(); if (j?.token) await saveToken(j.token); if (j?.user) j.user = normalizeUser(j.user); return j; }, { success: false, message: 'Backend nahi chal raha' }); }
+export async function signupUser(fullName, username, mobile, password) {
+  try {
+    const res = await apiFetch('/api/signup', { method: 'POST', body: JSON.stringify({ fullName, username, mobile, password }) });
+    const text = await res.text();
+    console.log('SIGNUP RAW:', res.status, text.slice(0, 300));
+    const j = JSON.parse(text);
+    if (j?.token) await saveToken(j.token);
+    if (j?.user) j.user = normalizeUser(j.user);
+    return j;
+  } catch (e) {
+    console.log('SIGNUP ERROR:', e.message);
+    return { success: false, message: 'ASLI ERROR: ' + e.message };
+  }
+}
 export async function getPosts(username) { try { const clean = username ? cleanUser(username) : ''; const url = clean ? '/api/posts?username=' + encodeURIComponent(clean) : '/api/posts'; const res = await apiFetch(url); const data = await res.json(); let list = []; if (Array.isArray(data)) list = data; else if (Array.isArray(data.posts)) list = data.posts; else if (Array.isArray(data.videos)) list = data.videos; return list.map(normalizeVideo); } catch { return []; } }
 export async function getUserPosts(handle) { try { const clean = cleanHandle(handle); if (!clean) return []; const r = await apiFetch('/api/users/' + encodeURIComponent(clean) + '/posts'); const j = await r.json().catch(() => ({})); if (Array.isArray(j.posts)) return j.posts.map(normalizeVideo); if (Array.isArray(j)) return j.map(normalizeVideo); return getPosts(clean); } catch { return getPosts(handle); } }
 export async function createPost(post) { return safe(async () => { const cleanName = String(post?.name || post?.fullName || '').trim(); const cleanUsername = cleanUser(post?.username || post?.handle || ''); const payload = { ...post, name: cleanName || cleanUsername || 'User', fullName: cleanName || cleanUsername || 'User', username: cleanUsername, handle: '@' + (cleanUsername || 'user'), title: post?.title || post?.caption || '', caption: post?.caption || post?.title || '', desc: post?.desc || post?.caption || '' }; const res = await apiFetch('/api/posts', { method: 'POST', body: JSON.stringify(payload) }); const j = await res.json().catch(() => ({})); const rawPost = j?.post || j?.data || j; return { ...j, success: j.success ?? true, post: normalizeVideo(rawPost && rawPost.id ? rawPost : payload) }; }, { success: false, post: null }); }
