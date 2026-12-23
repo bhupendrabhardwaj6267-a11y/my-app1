@@ -1,14 +1,13 @@
-// src/screens/Call/AudioCall.js - FINAL - REAL WebRTC + Socket Signaling
+// src/screens/Call/AudioCall.js - FINAL - Mobile + Web Dono
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, Animated, Alert, Vibration } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, Animated, Alert, Vibration, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-audio';
-import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, mediaDevices } from 'react-native-webrtc';
+import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, mediaDevices } from '../../lib/webrtc';
 import { startCall, getCallStatus, acceptCall, endCallApi, getCallSocket } from '../../api';
 import { getProfile } from '../../ProfileStore';
 const { width: W, height: H } = Dimensions.get('window');
 
-// ✅ Google ka Free STUN - Alag-alag Net pe bhi connect karayega
 const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
 
 export default function AudioCall({ navigation, route }) {
@@ -37,11 +36,12 @@ export default function AudioCall({ navigation, route }) {
   const statusRef = useRef(isIncoming ? 'Incoming call...' : 'Calling...');
   const setStatusBoth = (s) => { statusRef.current = s; setStatus(s); };
 
-  // ✅ WebRTC ke liye
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const socketRef = useRef(null);
   const remoteUserRef = useRef(isIncoming ? fromUsername : toUsername);
+  const remoteAudioRef = useRef(null); // Web ke liye
+  const remoteStreamRef = useRef(null);
 
   useEffect(() => {
     Animated.loop(Animated.sequence([
@@ -56,43 +56,60 @@ export default function AudioCall({ navigation, route }) {
     return () => { if (t) clearInterval(t); };
   }, [status]);
 
+  // Web pe remote audio lagane ke liye
+  useEffect(() => {
+    if (Platform.OS === 'web' && remoteAudioRef.current && remoteStreamRef.current) {
+      remoteAudioRef.current.srcObject = remoteStreamRef.current;
+      remoteAudioRef.current.play().catch(()=>{});
+    }
+  }, [status]);
+
   const startRing = async () => {
     if (ringStartedRef.current) return;
     ringStartedRef.current = true;
     try {
-      const { status: micStatus } = await Audio.requestPermissionsAsync();
-      if (micStatus !== 'granted') Alert.alert('Mic Permission', 'Audio call ke liye mic chahiye');
+      if (Platform.OS !== 'web') {
+        const { status: micStatus } = await Audio.requestPermissionsAsync();
+        if (micStatus !== 'granted') Alert.alert('Mic Permission', 'Audio call ke liye mic chahiye');
+      }
     } catch {}
     try {
-      await Audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: true, shouldRouteThroughEarpiece: false });
+      if (Platform.OS !== 'web') {
+        await Audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: true, shouldRouteThroughEarpiece: false });
+      }
     } catch {}
-    try { Vibration.vibrate([0, 1000, 500, 1000, 500, 1000], true); } catch {}
+    try { if (Platform.OS !== 'web') Vibration.vibrate([0, 1000, 500, 1000, 500, 1000], true); } catch {}
   };
   const stopRing = async () => {
     ringStartedRef.current = false;
     try { Vibration.cancel(); } catch {}
   };
 
-  // ✅ FIX 1 - Asli Mic Stream + Peer Connection banao
   const createPeer = async () => {
     if (pcRef.current) return pcRef.current;
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     pcRef.current = pc;
 
-    // Mic se awaaz lo
     try {
       const stream = await mediaDevices.getUserMedia({ audio: true, video: false });
       localStreamRef.current = stream;
       stream.getTracks().forEach(track => pc.addTrack(track, stream));
-    } catch (e) { console.log('Mic fail:', e); }
+    } catch (e) { console.log('Mic fail:', e); Alert.alert('Mic Error', 'Mic allow karo - ' + e.message); }
 
-    // Dusre ki awaaz aayi to suno
+    // ✅ FIX - Dusre ki awaz aayi to Web pe audio element me lagao, Mobile pe auto bajega
     pc.ontrack = (event) => {
       console.log('Remote audio aa gaya ✅');
+      const remoteStream = event.streams?.[0];
+      if (remoteStream) {
+        remoteStreamRef.current = remoteStream;
+        if (Platform.OS === 'web' && remoteAudioRef.current) {
+          remoteAudioRef.current.srcObject = remoteStream;
+          remoteAudioRef.current.play().catch(()=>{});
+        }
+      }
       if (statusRef.current !== 'Connected') setStatusBoth('Connected');
     };
 
-    // Network ka rasta (ICE) dusre ko bhejo
     pc.onicecandidate = (event) => {
       if (event.candidate && socketRef.current) {
         socketRef.current.emit('call:ice', { to: remoteUserRef.current, candidate: event.candidate });
@@ -141,11 +158,9 @@ export default function AudioCall({ navigation, route }) {
     let alive = true;
     let timeoutTimer = null;
     const init = async () => {
-      // ✅ Socket connect karo - Isi se dusre phone tak Call jayega
       const socket = getCallSocket(myUsername);
       socketRef.current = socket;
 
-      // ✅ Dusre ne Offer bheja (Incoming) to Answer banao
       socket.on('call:offer', async ({ from, offer, callId: cid }) => {
         if (!alive || endedRef.current) return;
         remoteUserRef.current = String(from || '').toLowerCase();
@@ -157,12 +172,10 @@ export default function AudioCall({ navigation, route }) {
         socket.emit('call:answer', { to: remoteUserRef.current, answer, callId: cid });
       });
 
-      // ✅ Dusre ne Answer bheja (Outgoing) to Connect karo
       socket.on('call:answer', async ({ answer }) => {
         try { await pcRef.current?.setRemoteDescription(new RTCSessionDescription(answer)); } catch {}
       });
 
-      // ✅ ICE aaya to add karo
       socket.on('call:ice', async ({ candidate }) => {
         try { if (candidate) await pcRef.current?.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
       });
@@ -172,7 +185,6 @@ export default function AudioCall({ navigation, route }) {
       if (isIncoming) {
         startRing();
         if (incomingCallId) startPolling(incomingCallId);
-        // Agar Offer pehle se params me aaya hai to turant Answer banao
         if (incomingOffer) {
           const pc = await createPeer();
           await pc.setRemoteDescription(new RTCSessionDescription(incomingOffer));
@@ -199,7 +211,6 @@ export default function AudioCall({ navigation, route }) {
       if (alive) setCallId(id);
       startPolling(id);
 
-      // ✅ FIX 2 - Outgoing me Offer banao aur Socket se bhejo, tabhi dusre phone pe jayega
       const pc = await createPeer();
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -222,17 +233,15 @@ export default function AudioCall({ navigation, route }) {
   const mm = Math.floor(sec / 60).toString().padStart(2, '0');
   const ss = (sec % 60).toString().padStart(2, '0');
 
-  // ✅ FIX 3 - Mute ab asli Mic band karega, sirf UI nahi
   const toggleMute = () => {
     const next = !micOn;
     setMicOn(next); setIsMuted(!next);
     try { localStreamRef.current?.getAudioTracks()?.forEach(t => { t.enabled = next; }); } catch {}
   };
 
-  // ✅ Speaker ab asli Audio Mode badlega
   const toggleSpeaker = async () => {
     const next = !speakerOn; setSpeakerOn(next);
-    try { await Audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: true, shouldRouteThroughEarpiece: !next }); } catch {}
+    try { if (Platform.OS !== 'web') await Audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true, shouldPlayInBackground: true, shouldRouteThroughEarpiece: !next }); } catch {}
   };
 
   const onAccept = async () => {
@@ -258,6 +267,8 @@ export default function AudioCall({ navigation, route }) {
 
   return (
     <View style={styles.container}>
+      {/* Web pe awaz sunne ke liye hidden audio */}
+      {Platform.OS === 'web' ? <audio ref={remoteAudioRef} autoPlay playsInline style={{ display: 'none' }} /> : null}
       <StatusBar barStyle="light-content" backgroundColor="#0B0B0F" />
       <View style={styles.bgGlow} />
       <View style={styles.bgGlow2} />

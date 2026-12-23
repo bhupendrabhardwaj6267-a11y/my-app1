@@ -1,8 +1,8 @@
-// src/screens/call/VideoCall.js - FINAL - REAL WEBRTC VIDEO CALL
+// src/screens/call/VideoCall.js - FINAL - Mobile + Web Dono
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, PanResponder, Alert, Vibration } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, PanResponder, Alert, Vibration, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { mediaDevices, RTCPeerConnection, RTCView, RTCSessionDescription, RTCIceCandidate } from 'react-native-webrtc';
+import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, RTCView, mediaDevices } from '../../lib/webrtc';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { startCall, getCallStatus, acceptCall, endCallApi, sendSignal, getSignals } from '../../api';
 import { getProfile } from '../../ProfileStore';
@@ -15,6 +15,22 @@ const ICE_SERVERS = {
     { urls: 'stun:stun1.l.google.com:19302' },
   ]
 };
+
+// ✅ Web ke liye Video component - Mobile pe RTCView, Web pe <video>
+function WebVideo({ stream, style, mirror }) {
+  const videoRef = useRef(null);
+  useEffect(() => {
+    if (Platform.OS === 'web' && videoRef.current && stream) {
+      videoRef.current.srcObject = stream;
+      videoRef.current.play().catch(()=>{});
+    }
+  }, [stream]);
+
+  if (Platform.OS === 'web') {
+    return <video ref={videoRef} autoPlay playsInline muted={mirror ? true : false} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: mirror ? 'scaleX(-1)' : 'none' }} />;
+  }
+  return <RTCView streamURL={stream.toURL()} style={style} objectFit="cover" mirror={mirror} />;
+}
 
 export default function VideoCall({ navigation, route }) {
   const name = route?.params?.name || 'NEXO User';
@@ -46,10 +62,9 @@ export default function VideoCall({ navigation, route }) {
   const callIdRef = useRef(incomingCallId);
   callIdRef.current = callId;
 
-  // --- LOCAL CAMERA + MIC ---
   const getLocalStream = async () => {
     if (localStreamRef.current) return localStreamRef.current;
-    const stream = await mediaDevices.getUserMedia({ audio: true, video: { facingMode: 'user', width: 720, height: 1280 } });
+    const stream = await mediaDevices.getUserMedia({ audio: true, video: Platform.OS === 'web' ? true : { facingMode: 'user', width: 720, height: 1280 } });
     localStreamRef.current = stream;
     setLocalStream(stream);
     return stream;
@@ -91,7 +106,7 @@ export default function VideoCall({ navigation, route }) {
   const startRing = async () => {
     if (ringStartedRef.current) return;
     ringStartedRef.current = true;
-    try { Vibration.vibrate([0, 1000, 400, 1000, 400, 1000], true); } catch {}
+    try { if (Platform.OS !== 'web') Vibration.vibrate([0, 1000, 400, 1000, 400, 1000], true); } catch {}
   };
   const stopRing = async () => { ringStartedRef.current = false; try { Vibration.cancel(); } catch {} };
 
@@ -103,13 +118,11 @@ export default function VideoCall({ navigation, route }) {
     navigation?.goBack?.();
   };
 
-  // --- SIGNAL POLLING : OFFER / ANSWER / ICE ---
   const startSignalPolling = (id, isCaller) => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       if (endedRef.current) return;
       try {
-        // 1. Call Status check
         const s = await getCallStatus(id);
         const st = s?.call?.status;
         if (st === 'rejected' || st === 'ended') {
@@ -121,17 +134,15 @@ export default function VideoCall({ navigation, route }) {
         }
         if (st === 'connected') { await stopRing(); setPhase('connected'); }
 
-        // 2. Signals check
         const res = await getSignals(id);
         const signals = res?.signals || [];
         for (const sig of signals) {
           const key = sig._id || sig.id || JSON.stringify(sig);
           if (signalSeenRef.current.has(key)) continue;
-          signalSeenRef.current.add(key);
-          if (sig.from === myUsername) continue; // apna signal skip
-
+          if (sig.from === myUsername) { signalSeenRef.current.add(key); continue; }
           const pc = pcRef.current;
-          if (!pc) continue;
+          if (!pc) continue; // ✅ PC nahi hai to signal ko seen mat karo, dobara try hoga
+          signalSeenRef.current.add(key);
 
           if (sig.type === 'offer' && !isCaller) {
             await pc.setRemoteDescription(new RTCSessionDescription(sig.data));
@@ -152,7 +163,6 @@ export default function VideoCall({ navigation, route }) {
     }, 1500);
   };
 
-  // --- INIT CALL ---
   useEffect(() => {
     let alive = true;
     let timeoutTimer = null;
@@ -173,7 +183,6 @@ export default function VideoCall({ navigation, route }) {
       if (!id || !alive) return;
       setCallId(id);
 
-      // Caller: PC banao + Offer bhejo
       const pc = await createPC(id);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
@@ -217,8 +226,10 @@ export default function VideoCall({ navigation, route }) {
   };
   const switchCamera = async () => {
     try {
-      localStreamRef.current?.getVideoTracks().forEach(t => t._switchCamera?.());
-      setFacing(facing === 'front' ? 'back' : 'front');
+      if (Platform.OS !== 'web') {
+        localStreamRef.current?.getVideoTracks().forEach(t => t._switchCamera?.());
+        setFacing(facing === 'front' ? 'back' : 'front');
+      }
     } catch {}
   };
 
@@ -227,7 +238,7 @@ export default function VideoCall({ navigation, route }) {
     if (!callId) return;
     await acceptCall(callId);
     await stopRing();
-    await createPC(callId); // PC banao, Offer ka wait polling se hoga
+    await createPC(callId);
     setPhase('connected');
     startSignalPolling(callId, false);
   };
@@ -284,7 +295,7 @@ export default function VideoCall({ navigation, route }) {
       <StatusBar barStyle="light-content" backgroundColor="#000" />
       <View style={StyleSheet.absoluteFill}>
         {remoteStream ? (
-          <RTCView streamURL={remoteStream.toURL()} style={styles.remoteVideo} objectFit="cover" />
+          <WebVideo stream={remoteStream} style={styles.remoteVideo} mirror={false} />
         ) : (
           <View style={styles.remotePlaceholder}>
             <View style={styles.remoteAvatar}><Text style={styles.remoteAvatarText}>{initial}</Text></View>
@@ -304,7 +315,7 @@ export default function VideoCall({ navigation, route }) {
       </View>
       <View style={[styles.pip, { left: pip.x, top: pip.y }]} {...panResponder.panHandlers}>
         {localStream && camOn ? (
-          <RTCView streamURL={localStream.toURL()} style={styles.pipCam} objectFit="cover" mirror={true} />
+          <WebVideo stream={localStream} style={styles.pipCam} mirror={true} />
         ) : (
           <View style={styles.pipOff}><Ionicons name="videocam-off" size={30} color="#fff" /><Text style={styles.pipOffText}>Camera Off</Text></View>
         )}
