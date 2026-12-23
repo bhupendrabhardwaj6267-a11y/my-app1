@@ -24,7 +24,7 @@ const apiFetch = async (url, options = {}, timeoutMs = 15000) => {
   const ctrl = new AbortController();
   const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, timeoutMs);
   try {
-    const r = await fetch(url, { ...options, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) } });
+    const r = await fetch(apiUrl(url), { ...options, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) } });
     return r;
   } finally { clearTimeout(timer); }
 };
