@@ -1,22 +1,25 @@
-// src/screens/call/VideoCall.js - FINAL - Mobile + Web Dono
+// src/screens/call/VideoCall.js - FINAL FIXED - Mobile + Web
 import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, StatusBar, Dimensions, PanResponder, Alert, Vibration, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, RTCView, mediaDevices } from '../../lib/webrtc';
+import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, RTCView, MediaStream, mediaDevices } from '../../lib/webrtc';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { startCall, getCallStatus, acceptCall, endCallApi, sendSignal, getSignals } from '../../api';
 import { getProfile } from '../../ProfileStore';
 
 const { width: W, height: H } = Dimensions.get('window');
 
+// ✅ FIX 1: TURN add kiya - alag net pe bhi camera chalega
 const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+    { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' },
   ]
 };
 
-// ✅ Web ke liye Video component - Mobile pe RTCView, Web pe <video>
 function WebVideo({ stream, style, mirror }) {
   const videoRef = useRef(null);
   useEffect(() => {
@@ -55,6 +58,7 @@ export default function VideoCall({ navigation, route }) {
 
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
   const pollRef = useRef(null);
   const signalSeenRef = useRef(new Set());
   const ringStartedRef = useRef(false);
@@ -76,13 +80,33 @@ export default function VideoCall({ navigation, route }) {
     pcRef.current = pc;
 
     const stream = await getLocalStream();
-    stream.getTracks().forEach(t => pc.addTrack(t, stream));
+    stream.getTracks().forEach(t => {
+      try { pc.addTrack(t, stream); } catch {}
+    });
 
     pc.onicecandidate = (e) => {
-      if (e.candidate && id) sendSignal(id, 'ice', e.candidate).catch(() => {});
+      if (e.candidate && id) sendSignal(id, 'ice', e.candidate, myUsername).catch(() => {});
     };
+
+    // ✅ FIX 2: Remote track ka sahi tareeka - streams[0] pe bharosa nahi
     pc.ontrack = (e) => {
-      if (e.streams && e.streams[0]) setRemoteStream(e.streams[0]);
+      try {
+        let rs = remoteStreamRef.current;
+        if (!rs) {
+          rs = new MediaStream();
+          remoteStreamRef.current = rs;
+          setRemoteStream(rs);
+        }
+        if (e.track) {
+          const exists = rs.getTracks().find(t => t.id === e.track.id);
+          if (!exists) rs.addTrack(e.track);
+          // state ko refresh karne ke liye naya reference do
+          setRemoteStream(rs);
+        } else if (e.streams && e.streams[0]) {
+          remoteStreamRef.current = e.streams[0];
+          setRemoteStream(e.streams[0]);
+        }
+      } catch {}
     };
     return pc;
   };
@@ -90,6 +114,7 @@ export default function VideoCall({ navigation, route }) {
   const closePC = () => {
     try { pcRef.current?.close(); } catch {}
     pcRef.current = null;
+    remoteStreamRef.current = null;
     try { localStreamRef.current?.getTracks().forEach(t => t.stop()); } catch {}
     localStreamRef.current = null;
   };
@@ -134,25 +159,27 @@ export default function VideoCall({ navigation, route }) {
         }
         if (st === 'connected') { await stopRing(); setPhase('connected'); }
 
-        const res = await getSignals(id);
+        const res = await getSignals(id, myUsername);
         const signals = res?.signals || [];
         for (const sig of signals) {
           const key = sig._id || sig.id || JSON.stringify(sig);
           if (signalSeenRef.current.has(key)) continue;
           if (sig.from === myUsername) { signalSeenRef.current.add(key); continue; }
           const pc = pcRef.current;
-          if (!pc) continue; // ✅ PC nahi hai to signal ko seen mat karo, dobara try hoga
+          if (!pc) continue;
           signalSeenRef.current.add(key);
 
           if (sig.type === 'offer' && !isCaller) {
             await pc.setRemoteDescription(new RTCSessionDescription(sig.data));
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
-            await sendSignal(id, 'answer', answer);
+            await sendSignal(id, 'answer', answer, myUsername);
             await stopRing(); setPhase('connected');
           }
           if (sig.type === 'answer' && isCaller) {
-            await pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+            if (!pc.currentRemoteDescription) {
+              await pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+            }
             await stopRing(); setPhase('connected');
           }
           if (sig.type === 'ice' && sig.data) {
@@ -160,7 +187,7 @@ export default function VideoCall({ navigation, route }) {
           }
         }
       } catch {}
-    }, 1500);
+    }, 1200);
   };
 
   useEffect(() => {
@@ -169,7 +196,11 @@ export default function VideoCall({ navigation, route }) {
     const init = async () => {
       if (isIncomingCall) {
         startRing();
-        if (incomingCallId) startSignalPolling(incomingCallId, false);
+        // ✅ FIX 3: Incoming me pehle se PC bana ke rakho, taaki offer miss na ho
+        if (incomingCallId) {
+          await createPC(incomingCallId);
+          startSignalPolling(incomingCallId, false);
+        }
         timeoutTimer = setTimeout(async () => {
           if (!alive || endedRef.current) return;
           if (phase !== 'connected') { await stopRing(); if (incomingCallId) await endCallApi(incomingCallId, 'ended'); safeGoBack(); }
@@ -186,7 +217,7 @@ export default function VideoCall({ navigation, route }) {
       const pc = await createPC(id);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
-      await sendSignal(id, 'offer', offer);
+      await sendSignal(id, 'offer', offer, myUsername);
       startSignalPolling(id, true);
 
       timeoutTimer = setTimeout(async () => {

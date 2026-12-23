@@ -87,17 +87,15 @@ export const getCallSocket = (username) => {
 // ✅ CALLS - Ek hi copy
 export async function startCall(from, to, type = 'audio') { return safe(async () => { const r = await apiFetch(apiUrl('/calls/start'), { method: 'POST', body: JSON.stringify({ from: cleanHandle(from), to: cleanHandle(to), type }) }); const j = await r.json().catch(() => ({})); if (j?.call) return j; return { call: { id: 'local_' + Date.now(), status: 'ringing' } }; }, { call: { id: 'local_' + Date.now(), status: 'ringing' } }); }
 export async function getCallStatus(callId) { if (!callId || String(callId).startsWith('local_')) return { call: { status: 'ringing' } }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/' + encodeURIComponent(callId) + '/status')); const j = await r.json().catch(() => ({})); return j?.call ? j : { call: { status: 'ringing' } }; }, { call: { status: 'ringing' } }); }
-export const sendSignal = async (callId, type, data, from = '') => {
-const r = await fetch(`${API_URL}/api/calls/signal`, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ callId, type, data, from })
+export const sendSignal = async (callId, type, data, from) => {
+  return apiFetch('/api/calls/signal', {
+    method: 'POST',
+    body: JSON.stringify({ callId, type, data, from }),
   });
-  return r.json();
 };
 
-export const getSignals = async (callId) => {
-  const r = await fetch(`${API_URL}/api/calls/signal/${callId}`);
-  return r.json();
+export const getSignals = async (callId, from) => {
+  return apiFetch(`/api/calls/signal/${callId}?from=${from || ''}`);
 };
 export async function acceptCall(callId) { if (!callId || String(callId).startsWith('local_')) return { success: true }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/' + encodeURIComponent(callId) + '/accept'), { method: 'POST', body: JSON.stringify({}) }); return await r.json().catch(() => ({ success: true })); }, { success: true }); }
 export async function endCallApi(callId, status = 'ended') { if (!callId || String(callId).startsWith('local_')) return { success: true }; return safe(async () => { const r = await apiFetch(apiUrl('/calls/' + encodeURIComponent(callId) + '/end'), { method: 'POST', body: JSON.stringify({ status }) }); return await r.json().catch(() => ({ success: true })); }, { success: true }); }
