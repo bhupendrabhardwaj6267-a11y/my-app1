@@ -102,18 +102,18 @@ export async function getIncomingCall(to) { const clean = cleanHandle(to); if (!
 
 // ✅ AUTH - Token save karo, warna hacker bina login ke data nikal lega
 export async function loginUser(username, password) { return safe(async () => { const res = await apiFetch('/api/login', { method: 'POST', body: JSON.stringify({ username, password }) }); const j = await res.json(); if (j?.token) await saveToken(j.token); if (j?.user) j.user = normalizeUser(j.user); return j; }, { success: false, message: 'Backend nahi chal raha' }); }
-export async function signupUser(fullName, username, mobile, password) {
+export async function signupUser(fullName, username, password) {
   try {
-    const res = await apiFetch('/api/signup', { method: 'POST', body: JSON.stringify({ fullName, username, mobile, password }) });
-    const text = await res.text();
-    console.log('SIGNUP RAW:', res.status, text.slice(0, 300));
-    const j = JSON.parse(text);
-    if (j?.token) await saveToken(j.token);
-    if (j?.user) j.user = normalizeUser(j.user);
+    const res = await fetch('https://nexo-backend-3pff.onrender.com/api/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fullName, username, password }),
+    });
+    const j = await res.json();
+    if (j?.token) await AsyncStorage.setItem('@nexo_token', j.token);
     return j;
   } catch (e) {
-    console.log('SIGNUP ERROR:', e.message);
-    return { success: false, message: 'ASLI ERROR: ' + e.message };
+    return { success: false, message: 'Backend so raha hai, 30 sec ruk ke fir try kar' };
   }
 }
 export async function getPosts(username) { try { const clean = username ? cleanUser(username) : ''; const url = clean ? '/api/posts?username=' + encodeURIComponent(clean) : '/api/posts'; const res = await apiFetch(url); const data = await res.json(); let list = []; if (Array.isArray(data)) list = data; else if (Array.isArray(data.posts)) list = data.posts; else if (Array.isArray(data.videos)) list = data.videos; return list.map(normalizeVideo); } catch { return []; } }
